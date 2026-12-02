@@ -100,7 +100,8 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
         X_ts, X_img, X_txt : default=None
             Other data types, see RuleTree.fit.
         sample_weight : numpy.ndarray of shape (n_samples,), default=None
-            Sample weights, passed to the stumps.
+            Sample weights, used by the splits (the stumps) and by the statistics of the nodes
+            (predictions, probabilities); an integer weight counts as the instance repeated. If None, all 1.
 
         Returns
         -------

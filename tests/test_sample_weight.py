@@ -239,3 +239,32 @@ def test_shapelet_transformers_warn(name):
     transformer = getattr(transformers, name)(n_shapelets=3, sliding_window=5, selection="random")
     with pytest.warns(UserWarning, match="sample_weight is not supported"):
         transformer.fit(X_ts, y, sample_weight=np.ones(20), context=None, node_id=None, cache=None)
+
+
+def test_evaluation_metrics():
+    """Integer weights give the metrics of the repeated instances."""
+    from RuleTree.evaluation import evaluate_classification, evaluate_fairness, evaluate_regression
+
+    y_true = RNG.integers(0, 3, size=150)
+    y_proba = RNG.dirichlet(np.ones(3), size=150)
+    y_pred = y_proba.argmax(axis=1)
+    weighted = evaluate_classification(y_true, y_pred, y_proba, labels=[0, 1, 2], sample_weight=WEIGHTS)
+    reference = evaluate_classification(*repeated(y_true, y_pred, y_proba), labels=[0, 1, 2])
+    assert weighted.keys() == reference.keys() and all(np.isclose(weighted[k], reference[k]) for k in reference)
+
+    y, y_hat = RNG.random(150), RNG.random(150)
+    weighted = evaluate_regression(y, y_hat, sample_weight=WEIGHTS)
+    reference = evaluate_regression(*repeated(y, y_hat))
+    assert all(np.isclose(weighted[k], reference[k]) for k in reference)
+
+    labels, sensitive = RNG.integers(0, 3, size=150), RNG.integers(0, 2, size=150)
+    weighted = evaluate_fairness(labels, sensitive, sample_weight=WEIGHTS)
+    reference = evaluate_fairness(*repeated(labels, sensitive))
+    assert all(np.isclose(weighted[k], reference[k]) for k in reference)
+
+
+def test_max_error_ignores_zero_weights():
+    from RuleTree.evaluation import evaluate_regression
+
+    scores = evaluate_regression([0.0, 0.0, 0.0], [1.0, 2.0, 10.0], sample_weight=[1, 1, 0])
+    assert scores["max_error"] == 2.0

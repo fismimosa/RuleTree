@@ -5,7 +5,7 @@ import numpy as np
 from RuleTree.utils.fairness_metrics import balance_metric, max_fairness_cost
 
 
-def evaluate_fairness(labels, sensitive_attribute, ideal_distribution=None) -> dict:
+def evaluate_fairness(labels, sensitive_attribute, ideal_distribution=None, sample_weight=None) -> dict:
     """
     Fairness of the groups of a partition (clusters, leaves or predicted classes) with respect to
     a sensitive attribute.
@@ -18,7 +18,9 @@ def evaluate_fairness(labels, sensitive_attribute, ideal_distribution=None) -> d
         Value of the sensitive attribute of each instance.
     ideal_distribution : dict, default=None
         Value of the sensitive attribute -> ideal fraction in each group. If None, the distribution
-        in the whole data set.
+        in the whole data set (weighted by sample_weight).
+    sample_weight : array-like of shape (n_samples,), default=None
+        Weight of each instance: the fractions are sums of weights. If None, every instance has weight 1.
 
     Returns
     -------
@@ -43,10 +45,12 @@ def evaluate_fairness(labels, sensitive_attribute, ideal_distribution=None) -> d
     """
     labels, sensitive_attribute = np.asarray(labels), np.asarray(sensitive_attribute)
     if ideal_distribution is None:
-        values, counts = np.unique(sensitive_attribute, return_counts=True)
+        values, inverse = np.unique(sensitive_attribute, return_inverse=True)
+        counts = np.bincount(np.ravel(inverse), weights=sample_weight, minlength=len(values))
         ideal_distribution = dict(zip(values, counts / counts.sum()))
 
     return {
-        "balance": float(balance_metric(labels, sensitive_attribute)),
-        "max_fairness_cost": float(max_fairness_cost(labels, sensitive_attribute, ideal_distribution)),
+        "balance": float(balance_metric(labels, sensitive_attribute, sample_weight)),
+        "max_fairness_cost": float(max_fairness_cost(labels, sensitive_attribute, ideal_distribution,
+                                                     sample_weight)),
     }

@@ -264,7 +264,8 @@ class RuleTree(RuleTreeBase, ABC):
         X_txt : array-like of shape (n_samples,), default=None
             Texts.
         sample_weight : numpy.ndarray of shape (n_samples,), default=None
-            Sample weights, passed to the stumps.
+            Sample weights, used by the splits (the stumps) and by the statistics of the nodes
+            (predictions, probabilities); an integer weight counts as the instance repeated. If None, all 1.
 
         Returns
         -------
@@ -322,7 +323,8 @@ class RuleTree(RuleTreeBase, ABC):
         X_txt : array-like of shape (n_samples,), default=None
             Texts.
         sample_weight : numpy.ndarray of shape (n_samples,), default=None
-            Sample weights, passed to the stumps.
+            Sample weights, used by the splits (the stumps) and by the statistics of the nodes
+            (predictions, probabilities); an integer weight counts as the instance repeated. If None, all 1.
 
         Returns
         -------

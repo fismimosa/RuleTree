@@ -4,7 +4,7 @@ import numpy as np
 import sklearn.metrics as skm
 
 
-def evaluate_regression(y_true, y_pred, multioutput="uniform_average") -> dict:
+def evaluate_regression(y_true, y_pred, multioutput="uniform_average", sample_weight=None) -> dict:
     """
     Errors and explained variance of the predictions of a regressor, with one or several targets.
 
@@ -17,6 +17,9 @@ def evaluate_regression(y_true, y_pred, multioutput="uniform_average") -> dict:
     multioutput : {'uniform_average', 'raw_values'} or array-like of shape (n_targets,), default='uniform_average'
         With several targets, how the metric of each target is combined, as in :mod:`sklearn.metrics`:
         the mean, the value of each target (an array), or the mean weighted by the given weights.
+    sample_weight : array-like of shape (n_samples,), default=None
+        Sample weights of the metrics; if None, every instance has weight 1. ``max_error`` ignores the
+        instances with weight 0 (the weights do not change a maximum).
 
     Returns
     -------
@@ -49,19 +52,20 @@ def evaluate_regression(y_true, y_pred, multioutput="uniform_average") -> dict:
     array([0.501, 0.822])
     """
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
+    positive = slice(None) if sample_weight is None else np.asarray(sample_weight) > 0
     non_negative = np.min(y_true) >= 0 and np.min(y_pred) >= 0
     nan = np.full(y_true.shape[1], np.nan) if y_true.ndim == 2 and _is_raw(multioutput) else np.nan
 
     return {
-        "r2": skm.r2_score(y_true, y_pred, multioutput=multioutput),
-        "explained_variance": skm.explained_variance_score(y_true, y_pred, multioutput=multioutput),
-        "max_error": _max_error(y_true, y_pred, multioutput),
-        "mean_absolute_error": skm.mean_absolute_error(y_true, y_pred, multioutput=multioutput),
-        "mean_squared_error": skm.mean_squared_error(y_true, y_pred, multioutput=multioutput),
-        "median_absolute_error": skm.median_absolute_error(y_true, y_pred, multioutput=multioutput),
-        "mean_absolute_percentage_error": skm.mean_absolute_percentage_error(y_true, y_pred,
-                                                                             multioutput=multioutput),
-        "mean_squared_log_error": skm.mean_squared_log_error(y_true, y_pred, multioutput=multioutput)
+        "r2": skm.r2_score(y_true, y_pred, multioutput=multioutput, sample_weight=sample_weight),
+        "explained_variance": skm.explained_variance_score(y_true, y_pred, multioutput=multioutput, sample_weight=sample_weight),
+        "max_error": _max_error(y_true[positive], y_pred[positive], multioutput),
+        "mean_absolute_error": skm.mean_absolute_error(y_true, y_pred, multioutput=multioutput, sample_weight=sample_weight),
+        "mean_squared_error": skm.mean_squared_error(y_true, y_pred, multioutput=multioutput, sample_weight=sample_weight),
+        "median_absolute_error": skm.median_absolute_error(y_true, y_pred, multioutput=multioutput, sample_weight=sample_weight),
+        "mean_absolute_percentage_error": skm.mean_absolute_percentage_error(
+            y_true, y_pred, multioutput=multioutput, sample_weight=sample_weight),
+        "mean_squared_log_error": skm.mean_squared_log_error(y_true, y_pred, multioutput=multioutput, sample_weight=sample_weight)
         if non_negative else nan,
     }
 

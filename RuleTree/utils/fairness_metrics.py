@@ -11,7 +11,7 @@ This module provides various metrics to assess fairness with respect to protecte
 and privacy preservation in the context of decision trees and rule-based models.
 """
 
-def balance_metric(labels:np.ndarray, prot_attr:np.ndarray):
+def balance_metric(labels:np.ndarray, prot_attr:np.ndarray, sample_weight=None):
     """
     Computes the balance fairness metric between protected attributes and class labels.
 
@@ -24,6 +24,8 @@ def balance_metric(labels:np.ndarray, prot_attr:np.ndarray):
         Array of class labels for each instance
     prot_attr : np.ndarray
         Array of protected attribute values for each instance
+    sample_weight : np.ndarray, default=None
+        Weight of each instance (the fractions are sums of weights); if None, every instance has weight 1.
 
     Returns
     -------
@@ -32,11 +34,12 @@ def balance_metric(labels:np.ndarray, prot_attr:np.ndarray):
         Values range from 0 to 1, with 1 indicating perfect balance.
     """
     res = []
+    w = np.ones(len(labels)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
 
     for pr_attr in np.unique(prot_attr):
-        r = np.sum(prot_attr == pr_attr)/len(labels)
+        r = np.sum(w[prot_attr == pr_attr])/np.sum(w)
         for cl_id in np.unique(labels):
-            ra = np.sum((labels == cl_id) & (prot_attr == pr_attr))/np.sum(labels == cl_id)
+            ra = np.sum(w[(labels == cl_id) & (prot_attr == pr_attr)])/np.sum(w[labels == cl_id])
             rab= r/ra if ra != 0 else 0
             rab_1 = 1/rab if rab != 0 else 1
             res.append(min(rab, rab_1))
@@ -45,7 +48,7 @@ def balance_metric(labels:np.ndarray, prot_attr:np.ndarray):
     return min(res)
 
 
-def max_fairness_cost(labels:np.ndarray, prot_attr:np.ndarray, ideal_dist:dict):
+def max_fairness_cost(labels:np.ndarray, prot_attr:np.ndarray, ideal_dist:dict, sample_weight=None):
     """
     Calculates the maximum fairness cost based on deviation from an ideal distribution.
 
@@ -60,6 +63,8 @@ def max_fairness_cost(labels:np.ndarray, prot_attr:np.ndarray, ideal_dist:dict):
         Array of protected attribute values for each instance
     ideal_dist : dict
         Dictionary mapping protected attribute values to their ideal proportions
+    sample_weight : np.ndarray, default=None
+        Weight of each instance (the proportions are sums of weights); if None, every instance has weight 1.
 
     Returns
     -------
@@ -68,6 +73,7 @@ def max_fairness_cost(labels:np.ndarray, prot_attr:np.ndarray, ideal_dist:dict):
         distributions closer to the ideal fair distribution.
     """
     sums = {}
+    w = np.ones(len(labels)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
 
     n_prot_attr = len(np.unique(prot_attr))
 
@@ -76,7 +82,7 @@ def max_fairness_cost(labels:np.ndarray, prot_attr:np.ndarray, ideal_dist:dict):
             if cl_id not in sums:
                 sums[cl_id] = .0
 
-            pab = (np.sum((prot_attr == pr_attr) & (labels == cl_id))/np.sum(labels == cl_id))
+            pab = np.sum(w[(prot_attr == pr_attr) & (labels == cl_id)])/np.sum(w[labels == cl_id])
 
             sums[cl_id] += (np.abs(pab - ideal_dist[pr_attr])/n_prot_attr)
 

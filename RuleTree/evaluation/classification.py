@@ -4,7 +4,7 @@ import numpy as np
 import sklearn.metrics as skm
 
 
-def evaluate_classification(y_true, y_pred, y_proba=None, labels=None) -> dict:
+def evaluate_classification(y_true, y_pred, y_proba=None, labels=None, sample_weight=None) -> dict:
     """
     Accuracy, F1, precision and recall of the predictions of a classifier and, with the class
     probabilities, ROC AUC and average precision.
@@ -26,6 +26,8 @@ def evaluate_classification(y_true, y_pred, y_proba=None, labels=None) -> dict:
         Classes, in the order of the columns of ``y_proba`` (e.g. ``model.classes_``). If None, the
         sorted classes of ``y_true``; with y_proba, they must then be as many as its columns (otherwise
         ValueError).
+    sample_weight : array-like of shape (n_samples,), default=None
+        Sample weights of all the metrics; if None, every instance has weight 1.
 
     Returns
     -------
@@ -52,13 +54,14 @@ def evaluate_classification(y_true, y_pred, y_proba=None, labels=None) -> dict:
     single = dict(average="binary", pos_label=labels[-1]) if binary else dict(average="micro")
 
     scores = {
-        "accuracy": skm.accuracy_score(y_true, y_pred),
-        "balanced_accuracy": skm.balanced_accuracy_score(y_true, y_pred),
+        "accuracy": skm.accuracy_score(y_true, y_pred, sample_weight=sample_weight),
+        "balanced_accuracy": skm.balanced_accuracy_score(y_true, y_pred, sample_weight=sample_weight),
     }
     for name, metric in (("f1", skm.f1_score), ("precision", skm.precision_score), ("recall", skm.recall_score)):
-        scores[f"{name}_score"] = metric(y_true, y_pred, zero_division=0, **single)
+        scores[f"{name}_score"] = metric(y_true, y_pred, zero_division=0, sample_weight=sample_weight, **single)
         for average in ("micro", "macro", "weighted"):
-            scores[f"{name}_{average}"] = metric(y_true, y_pred, average=average, zero_division=0)
+            scores[f"{name}_{average}"] = metric(y_true, y_pred, average=average, zero_division=0,
+                                                 sample_weight=sample_weight)
 
     if y_proba is not None:
         y_proba = np.asarray(y_proba)
@@ -69,14 +72,16 @@ def evaluate_classification(y_true, y_pred, y_proba=None, labels=None) -> dict:
             score_positive = y_proba[:, -1] if y_proba.ndim == 2 else y_proba
             y_positive = np.asarray(y_true) == labels[-1]
             for average in ("macro", "micro", "weighted"):
-                scores[f"roc_{average}"] = skm.roc_auc_score(y_positive, score_positive, average=average)
+                scores[f"roc_{average}"] = skm.roc_auc_score(y_positive, score_positive, average=average,
+                                                             sample_weight=sample_weight)
                 scores[f"average_precision_{average}"] = skm.average_precision_score(
-                    y_positive, score_positive, average=average)
+                    y_positive, score_positive, average=average, sample_weight=sample_weight)
         else:
             y_onehot = np.asarray(y_true)[:, None] == labels[None, :]
             for average in ("macro", "micro", "weighted"):
-                scores[f"roc_{average}"] = skm.roc_auc_score(y_onehot, y_proba, average=average)
+                scores[f"roc_{average}"] = skm.roc_auc_score(y_onehot, y_proba, average=average,
+                                                             sample_weight=sample_weight)
                 scores[f"average_precision_{average}"] = skm.average_precision_score(
-                    y_onehot, y_proba, average=average)
+                    y_onehot, y_proba, average=average, sample_weight=sample_weight)
 
     return scores
