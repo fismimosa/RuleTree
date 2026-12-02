@@ -1,0 +1,70 @@
+"""
+sample_weight: an integer weight must count as the instance repeated that many times, in the splits and in
+the statistics of the nodes.
+"""
+import numpy as np
+import pytest
+
+from RuleTree import RuleTreeClassifier, RuleTreeRegressor
+
+RNG = np.random.default_rng(0)
+WEIGHTS = RNG.integers(1, 4, size=150)
+
+
+def repeated(*arrays):
+    """The arrays with each instance repeated as many times as its weight."""
+    return [np.repeat(array, WEIGHTS, axis=0) for array in arrays]
+
+
+def node_values(model):
+    """Statistics of all the nodes, by node id."""
+    nodes = [model.root]
+    values = {}
+    while nodes:
+        node = nodes.pop()
+        values[node.node_id] = (np.asarray(node.prediction, dtype=float), np.asarray(node.prediction_probability))
+        nodes += [child for child in (node.node_l, node.node_r) if child is not None]
+    return values
+
+
+def assert_same_nodes(weighted, reference):
+    weighted, reference = node_values(weighted), node_values(reference)
+    assert weighted.keys() == reference.keys()
+    for node_id, (prediction, probability) in reference.items():
+        assert np.allclose(weighted[node_id][0], prediction), node_id
+        assert np.allclose(weighted[node_id][1], probability), node_id
+
+
+def test_classifier_nodes(iris):
+    X, y = iris
+    weighted = RuleTreeClassifier(max_depth=3, random_state=0).fit(X, y, sample_weight=WEIGHTS)
+    reference = RuleTreeClassifier(max_depth=3, random_state=0).fit(*repeated(X, y))
+    assert_same_nodes(weighted, reference)
+    assert np.allclose(weighted.predict_proba(X), reference.predict_proba(X))
+
+
+@pytest.mark.parametrize("leaf_prediction", ["mean", "median"])
+def test_regressor_nodes(diabetes, leaf_prediction):
+    X, y = diabetes
+    X, y = X[:150], y[:150]
+    weighted = RuleTreeRegressor(max_depth=3, random_state=0, leaf_prediction=leaf_prediction)
+    reference = RuleTreeRegressor(max_depth=3, random_state=0, leaf_prediction=leaf_prediction)
+    assert_same_nodes(weighted.fit(X, y, sample_weight=WEIGHTS), reference.fit(*repeated(X, y)))
+
+
+def test_update_statistics(iris):
+    X, y = iris
+    model = RuleTreeClassifier(max_depth=3, random_state=0).fit(X, y)
+    reference = RuleTreeClassifier(max_depth=3, random_state=0).fit(X, y)
+    model.update_statistics(X, y, sample_weight=WEIGHTS)
+    X_repeated, y_repeated = repeated(X, y)
+    reference.update_statistics(X_repeated, y_repeated)
+    assert_same_nodes(model, reference)
+
+
+def test_weighted_median():
+    from RuleTree.tree.RuleTreeRegressor import weighted_median
+
+    values = RNG.normal(size=30)
+    for weights in (RNG.integers(1, 4, size=30), np.ones(30, dtype=int)):
+        assert weighted_median(values, weights) == np.median(np.repeat(values, weights))

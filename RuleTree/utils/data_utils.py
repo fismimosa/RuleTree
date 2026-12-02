@@ -6,23 +6,25 @@ from typing import Union
 import numpy as np
 
 
-def calculate_mode(x: np.ndarray) -> Union[int, float, str]:
+def calculate_mode(x: np.ndarray, sample_weight=None) -> Union[int, float, str]:
     """
-    Calculate the mode (most frequent value) of an array.
-    
+    Calculate the mode (most frequent value) of an array; among values equally frequent, the smallest.
+
     Parameters
     ----------
     x : numpy.ndarray
         Input array
-        
+    sample_weight : numpy.ndarray, default=None
+        Weight of each value; if None, every value counts 1.
+
     Returns
     -------
     object
-        Most frequent value in the input array
+        Most frequent value in the input array (the one with the largest total weight)
     """
-    vals, counts = np.unique(x, return_counts=True)
-    idx = np.argmax(counts)
-    return vals[idx]
+    vals, inverse = np.unique(x, return_inverse=True)
+    counts = np.bincount(np.ravel(inverse), weights=sample_weight, minlength=len(vals))
+    return vals[np.argmax(counts)]
 
 def log_odds(class_counts: np.ndarray, n_samples: int) -> np.ndarray:
     """

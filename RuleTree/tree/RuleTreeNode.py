@@ -185,7 +185,7 @@ class RuleTreeNode:
     
         return rule
 
-    def update_statistics(self, data, y, idx=None, context=None, cache=None):
+    def update_statistics(self, data, y, idx=None, context=None, cache=None, sample_weight=None):
         """
         Recompute the statistics of classification of the node (majority class, class probabilities,
         log-odds, number of instances) on the instances ``idx``, and the statistics of its stump.
@@ -203,11 +203,14 @@ class RuleTreeNode:
             The tree, whose ``classes_`` are used when the node has none.
         cache : dict, default=None
             Cache of the tree, passed to the stump.
+        sample_weight : numpy.ndarray, default=None
+            Sample weights of the whole data set; if None, every instance has weight 1.
         """
         if idx is None:
             idx = slice(None)
 
         y_local = y[idx]
+        weights = np.ones(len(y_local)) if sample_weight is None else np.asarray(sample_weight, dtype=float)[idx]
 
         classes = None
         if self.classes is not None:
@@ -220,12 +223,12 @@ class RuleTreeNode:
         if classes.ndim == 0:
             classes = classes.reshape(1)
 
-        class_counts = np.array([np.sum(y_local == class_label) for class_label in classes], dtype=float)
+        class_counts = np.array([np.sum(weights[y_local == class_label]) for class_label in classes], dtype=float)
 
         if y_local.shape[0] > 0 and class_counts.sum() > 0:
             self.prediction = classes[np.argmax(class_counts)]
-            self.prediction_probability = class_counts / y_local.shape[0]
-            self.log_odds = log_odds(class_counts, y_local.shape[0])
+            self.prediction_probability = class_counts / weights.sum()
+            self.log_odds = log_odds(class_counts, weights.sum())
         else:
             self.prediction = np.nan
             self.prediction_probability = np.zeros(len(classes), dtype=float)
@@ -235,7 +238,8 @@ class RuleTreeNode:
         self.samples = len(y_local)
 
         if self.stump is not None and not self.is_leaf():
-            self.stump.update_statistics(data, y, idx=idx, context=context, node_id=self.node_id, cache=cache)
+            self.stump.update_statistics(data, y, idx=idx, sample_weight=sample_weight, context=context,
+                                         node_id=self.node_id, cache=cache)
     
     def node_to_dict(self):
         """

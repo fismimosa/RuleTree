@@ -3,6 +3,7 @@ Base class of the RuleTree models: a decision tree built node by node, where eac
 by a stump chosen among the base stumps.
 """
 
+import contextlib
 import heapq
 import importlib
 import json
@@ -288,11 +289,12 @@ class RuleTree(RuleTreeBase, ABC):
         self._set_classes(y)
         self._set_candidate_splits(data)
 
-        idx = np.arange(self._n_samples(data))
-        self.root = self.prepare_node(y=y, idx=idx, node_id="R")
-        self.queue_push(self.root, idx)
+        with self._using_sample_weight(sample_weight):
+            idx = np.arange(self._n_samples(data))
+            self.root = self.prepare_node(y=y, idx=idx, node_id="R")
+            self.queue_push(self.root, idx)
 
-        self._grow(data, y, sample_weight)
+            self._grow(data, y, sample_weight)
 
         return self
 
@@ -345,9 +347,31 @@ class RuleTree(RuleTreeBase, ABC):
         self.queue = []
         self._push_leaves(self.root, data, np.arange(self._n_samples(data)))
 
-        self._grow(data, y, sample_weight)
+        with self._using_sample_weight(sample_weight):
+            self._grow(data, y, sample_weight)
 
         return self
+
+    # sample weights of the current fit, partial_fit or update_statistics (None outside them), read by the
+    # nodes through _node_weights
+    _sample_weight = None
+
+    @contextlib.contextmanager
+    def _using_sample_weight(self, sample_weight):
+        """Make sample_weight available to the nodes (see _node_weights) for the duration of a call."""
+        self._sample_weight = None if sample_weight is None else np.asarray(sample_weight, dtype=float)
+        try:
+            yield
+        finally:
+            self._sample_weight = None
+
+    def _node_weights(self, idx) -> np.ndarray:
+        """
+        Sample weights of the instances ``idx``, to compute the statistics of a node: the ones given to fit,
+        partial_fit or update_statistics, or 1 for every instance.
+        """
+        idx = np.asarray(idx)
+        return np.ones(len(idx)) if self._sample_weight is None else self._sample_weight[idx]
 
     def _push_leaves(self, node: RuleTreeNode, data: dict, idx: np.ndarray):
         """Push the leaves of the subtree rooted at ``node`` into the queue, with the instances reaching them."""
@@ -519,7 +543,7 @@ class RuleTree(RuleTreeBase, ABC):
         By default the ones of classification (majority class, class probabilities, log-odds): see
         RuleTreeNode.update_statistics.
         """
-        node.update_statistics(data, y, idx, self, cache=self._stump_cache())
+        node.update_statistics(data, y, idx, self, cache=self._stump_cache(), sample_weight=self._sample_weight)
 
     def predict(self, X: np.ndarray = None, X_ts=None, X_img=None, X_txt=None):
         """
@@ -572,7 +596,7 @@ class RuleTree(RuleTreeBase, ABC):
         return leaves
 
     def update_statistics(self, X: np.ndarray|None = None, y: np.ndarray|None = None,
-                          X_ts=None, X_img=None, X_txt=None):
+                          X_ts=None, X_img=None, X_txt=None, sample_weight=None):
         """
         Recompute the statistics of the nodes (predictions, probabilities, number of instances, ...) and
         of their stumps on new data, without changing the splits. For classification, ``classes_`` become
@@ -591,12 +615,16 @@ class RuleTree(RuleTreeBase, ABC):
             Images, with the channels last (e.g. RGB).
         X_txt : array-like of shape (n_samples,), default=None
             Texts.
+        sample_weight : numpy.ndarray of shape (n_samples,), default=None
+            Sample weights, used by the statistics of the nodes and of the stumps; if None, every instance
+            has weight 1.
         """
         y = self._check_target(y)
         data = self._validate_inputs(X=X, y=y, X_ts=X_ts, X_img=X_img, X_txt=X_txt)
         self._set_classes(y)
 
-        self._update_statistics(data, y, self.root, np.arange(self._n_samples(data)))
+        with self._using_sample_weight(sample_weight):
+            self._update_statistics(data, y, self.root, np.arange(self._n_samples(data)))
 
     def _update_statistics(self, data: dict, y: np.ndarray, node: RuleTreeNode, idx: np.ndarray):
         """Recompute the statistics of the subtree rooted at ``node`` (see :meth:`update_statistics`)."""

@@ -114,7 +114,7 @@ class RuleTreeClassifier(ClassifierMixin, RuleTree):
     def prepare_node(self, y: np.ndarray, idx: np.ndarray, node_id: str, node: Optional[RuleTreeNode] = None) -> RuleTreeNode:
         """
         Create a node (or update ``node``) with the majority class, the class probabilities, the
-        log-odds and the number of the instances ``idx``.
+        log-odds (weighted by the sample weights of fit, if any) and the number of the instances ``idx``.
 
         Parameters
         ----------
@@ -131,10 +131,11 @@ class RuleTreeClassifier(ClassifierMixin, RuleTree):
         -------
         node : RuleTreeNode
         """
-        prediction = calculate_mode(y[idx])
-        class_counts = np.array([np.sum(y[idx] == classe) for classe in self.classes_])
-        predict_proba = class_counts / len(y[idx])
-        node_log_odds = log_odds(class_counts, len(y[idx]))
+        weights = self._node_weights(idx)  # 1 for every instance without sample_weight
+        prediction = calculate_mode(y[idx], weights)
+        class_counts = np.array([np.sum(weights[y[idx] == classe]) for classe in self.classes_])
+        predict_proba = class_counts / weights.sum()
+        node_log_odds = log_odds(class_counts, weights.sum())
 
         if node is not None:
             node.prediction = prediction

@@ -174,8 +174,8 @@ class RuleTreeRegressor(RegressorMixin, RuleTree):
     def prepare_node(self, y: np.ndarray, idx: np.ndarray, node_id: str, node: Optional[RuleTreeNode] = None) -> RuleTreeNode:
         """
         Create a node (or update ``node``) with the prediction (see ``leaf_prediction``) and the
-        standard deviation of the target and the number of the instances ``idx``; with several targets,
-        one value per target.
+        standard deviation of the target (weighted by the sample weights of fit, if any) and the number of
+        the instances ``idx``; with several targets, one value per target.
 
         Parameters
         ----------
@@ -193,8 +193,11 @@ class RuleTreeRegressor(RegressorMixin, RuleTree):
         node : RuleTreeNode
         """
         # also used by RuleTreeClusterRegressor, which has no leaf_prediction parameter
-        prediction = leaf_value(y[idx], getattr(self, "leaf_prediction", "mean"))
-        prediction_std = float(np.std(y[idx])) if y.ndim == 1 else np.std(y[idx], axis=0)
+        weights = self._node_weights(idx)  # 1 for every instance without sample_weight
+        prediction = leaf_value(y[idx], getattr(self, "leaf_prediction", "mean"), weights)
+        mean = np.average(y[idx], axis=0, weights=weights)
+        prediction_std = np.sqrt(np.average((y[idx] - mean) ** 2, axis=0, weights=weights))
+        prediction_std = float(prediction_std) if y.ndim == 1 else prediction_std
 
         if node is not None:
             node.prediction = prediction
@@ -229,7 +232,7 @@ class RuleTreeRegressor(RegressorMixin, RuleTree):
 
         self.prepare_node(y, idx, node.node_id, node=node)
         if node.stump is not None and not node.is_leaf():
-            node.stump.update_statistics(data, self._split_target(y), idx=idx,
+            node.stump.update_statistics(data, self._split_target(y), idx=idx, sample_weight=self._sample_weight,
                                          context=self, node_id=node.node_id, cache=self._stump_cache())
 
     def _get_stumps_task(self):
@@ -282,7 +285,7 @@ def check_target(y) -> np.ndarray:
     return y
 
 
-def leaf_value(y: np.ndarray, how='mean'):
+def leaf_value(y: np.ndarray, how='mean', sample_weight=None):
     """
     Prediction of a node from the target of its instances.
 
@@ -292,6 +295,9 @@ def leaf_value(y: np.ndarray, how='mean'):
         Target of the instances of the node.
     how : {'mean', 'median'} or callable, default='mean'
         Statistic of each target, or a function of y.
+    sample_weight : numpy.ndarray of shape (n_samples,), default=None
+        Weights of the instances, for the weighted mean or median (an instance of weight 2 counts as two
+        instances); if None, every instance has weight 1. Not passed to a callable.
 
     Returns
     -------
@@ -314,10 +320,33 @@ def leaf_value(y: np.ndarray, how='mean'):
     if callable(how):
         value = how(y)
     elif how == "mean":
-        value = np.mean(y, axis=0)
+        value = np.average(y, axis=0, weights=sample_weight)
     elif how == "median":
-        value = np.median(y, axis=0)
+        value = np.median(y, axis=0) if sample_weight is None else np.apply_along_axis(
+            weighted_median, 0, y, np.asarray(sample_weight, dtype=float))
     else:
         raise ValueError(f"leaf_prediction must be 'mean', 'median' or a callable, got {how!r}.")
 
     return float(value) if y.ndim == 1 else np.asarray(value, dtype=float)
+
+
+def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
+    """
+    Median of values with weights: the value where the cumulative weight reaches half of the total, or the
+    average of the two values around it when it is reached exactly. With integer weights it is the median
+    of the values repeated as many times as their weight.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> weighted_median(np.array([1.0, 2.0, 9.0]), np.array([1, 1, 3]))
+    9.0
+    >>> weighted_median(np.array([1.0, 2.0]), np.array([1, 1]))
+    1.5
+    """
+    order = np.argsort(values, kind="stable")
+    values, cumulative = values[order], np.cumsum(weights[order])
+    half = cumulative[-1] / 2
+    lower = values[np.searchsorted(cumulative, half, side="left")]  # first with cumulative >= half
+    upper = values[np.searchsorted(cumulative, half, side="right")]  # first with cumulative > half
+    return float((lower + upper) / 2)
