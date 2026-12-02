@@ -134,8 +134,9 @@ def test_shapelet_transformer(time_series):
     loaded = sklearn.clone(transformer).set_state(json_round_trip(transformer.get_state()))
     assert np.allclose(loaded.transform(X), transformer.transform(X))
 
-    with pytest.raises(ValueError, match="sample_weight"):
-        ShapeletTransformer().fit(X, y, sample_weight=np.ones(len(y)), context=None, node_id=None, cache=None)
+    with pytest.warns(UserWarning, match="sample_weight is not supported"):  # ignored, with a warning
+        ShapeletTransformer(n_shapelets=3, sliding_window=5, selection="random").fit(
+            X, y, sample_weight=np.ones(len(y)), context=None, node_id=None, cache=None)
 
 
 def test_partial_pivot_transformer(iris):

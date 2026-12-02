@@ -74,7 +74,8 @@ class HouseholderTransformer(ObliqueTransformer):
         y : numpy.ndarray of shape (n_samples,)
             Not used: the reflection depends only on the data.
         sample_weight : numpy.ndarray, default=None
-            Not used.
+            Sample weights of the principal component (weighted mean and covariance); if None, every
+            instance has weight 1.
 
         Returns
         -------
@@ -85,7 +86,10 @@ class HouseholderTransformer(ObliqueTransformer):
         if n_features == 1 or len(X) < 2:
             return identity
 
-        dominant = PCA(n_components=1, random_state=self.random_state).fit(X).components_[0]
+        if sample_weight is None:
+            dominant = PCA(n_components=1, random_state=self.random_state).fit(X).components_[0]
+        else:
+            dominant = _weighted_principal_component(X, np.asarray(sample_weight, dtype=float))
         distances = np.sqrt(((identity - dominant) ** 2).sum(axis=1))  # from each axis
         if (distances > self.tau).sum() == 0:
             return identity  # nothing to reflect
@@ -102,3 +106,15 @@ class HouseholderTransformer(ObliqueTransformer):
             u = u_kept
 
         return identity - 2 * np.outer(u, u)
+
+
+def _weighted_principal_component(X, weights):
+    """
+    First principal component with sample weights: the top eigenvector of the weighted covariance, with the
+    sign of scikit-learn's PCA (its largest coefficient in absolute value is positive). With integer weights it
+    is the component of the instances repeated as many times as their weight.
+    """
+    centered = X - np.average(X, axis=0, weights=weights)
+    _, vectors = np.linalg.eigh((centered * weights[:, None]).T @ centered)
+    component = vectors[:, -1]
+    return component * np.sign(component[np.argmax(np.abs(component))])

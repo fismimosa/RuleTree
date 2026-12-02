@@ -1,5 +1,7 @@
 """ShapeletTransformer: distances of time series from shapelets."""
 
+import warnings
+
 import numpy as np
 
 from RuleTree.base.RuleTreeBaseTransformer import RuleTreeBaseTransformer
@@ -128,7 +130,7 @@ class ShapeletTransformer(RuleTreeBaseTransformer):
         data_type : str, default=None
             Type of X, used as key of the cached values.
         sample_weight : numpy.ndarray, default=None
-            Not supported: must be None (raises ValueError otherwise).
+            Not supported: ignored, with a warning (the selection of the shapelets does not use weights).
         context : RuleTree or None
             Tree being built, None outside a tree.
         node_id : str or None
@@ -144,12 +146,19 @@ class ShapeletTransformer(RuleTreeBaseTransformer):
         Raises
         ------
         ValueError
-            If sample_weight is given, or y has several targets with a mutual information selection.
+            If y has several targets with a mutual information selection.
+
+        Warns
+        -----
+        UserWarning
+            If sample_weight is given: it is not supported and ignored.
         """
         if self.selection.startswith("mi_"):  # the mutual information is computed with a single target
             check_one_target(y, f"{self.__class__.__name__}(selection={self.selection!r})")
-        if sample_weight is not None:
-            raise ValueError(f"sample_weight is not supported for {self.__class__.__name__}")
+        if sample_weight is not None:  # the selection of the shapelets (mutual information) has no weights
+            warnings.warn(f"sample_weight is not supported for {self.__class__.__name__}: it is ignored",
+                          UserWarning)
+            sample_weight = None
         if idx is None:
             idx = slice(None)
 

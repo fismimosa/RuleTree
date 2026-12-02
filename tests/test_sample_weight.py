@@ -200,3 +200,42 @@ def test_gboost_classifier():
     assert np.isclose(weighted.base_log_odds[1], np.log((y == 1).sum() / (3.0 * (y == 0).sum())))
     # class 0 weighs more: more of its instances are recognized
     assert (weighted.predict(X)[y == 0] == 0).mean() > (plain.predict(X)[y == 0] == 0).mean()
+
+
+def test_householder_direction():
+    """The weighted principal component is the one of the repeated instances (also its sign)."""
+    from RuleTree.stumps.transformers import HouseholderTransformer
+
+    X = RNG.normal(size=(150, 4)) * [3, 1, 2, 0.5]
+    transformer = HouseholderTransformer(max_oblique_features=4, random_state=0)
+    weighted = transformer._fit_directions(X, None, WEIGHTS.astype(float))
+    reference = transformer._fit_directions(*repeated(X), None)
+    assert np.allclose(weighted, reference)
+
+
+def test_pivot_medoid(iris):
+    """The descriptive pivot of each class is the weighted medoid: the one of the repeated instances."""
+    from RuleTree.stumps.transformers import PivotTransformer
+
+    X, y = iris
+    X, y = X[::10], y[::10]  # few instances: the medoids depend on the weights
+    weights = RNG.integers(1, 6, size=len(y))
+
+    def pivots(X, y, sample_weight=None):
+        transformer = PivotTransformer(tree_params={"random_state": 0}).fit(
+            X, y, sample_weight=sample_weight, context=None, node_id=None, cache=None)
+        return X[transformer.pivots_["descriptives"]]
+
+    assert np.array_equal(pivots(X, y, weights.astype(float)), pivots(np.repeat(X, weights, axis=0),
+                                                                     np.repeat(y, weights)))
+
+
+@pytest.mark.parametrize("name", ["ShapeletTransformer", "ProximityTransformer"])
+def test_shapelet_transformers_warn(name):
+    pytest.importorskip("numba")
+    from RuleTree.stumps import transformers
+
+    X_ts, y = RNG.normal(size=(20, 1, 30)), RNG.integers(0, 2, size=20)
+    transformer = getattr(transformers, name)(n_shapelets=3, sliding_window=5, selection="random")
+    with pytest.warns(UserWarning, match="sample_weight is not supported"):
+        transformer.fit(X_ts, y, sample_weight=np.ones(20), context=None, node_id=None, cache=None)

@@ -117,7 +117,7 @@ class PartialPivotTransformer(RuleTreeBaseTransformer):
         data_type : str, default=None
             Type of X, used as key of the cached values.
         sample_weight : numpy.ndarray, default=None
-            Sample weights, all the instances.
+            Not supported: ignored, with a warning.
         context : RuleTree or None
             Tree being built, None outside a tree.
         node_id : str or None
@@ -132,14 +132,15 @@ class PartialPivotTransformer(RuleTreeBaseTransformer):
 
         Warns
         -----
-        Warning
+        UserWarning
             If sample_weight is given: it is not supported and ignored.
         """
         if idx is None:
             idx = slice(None)
 
         if sample_weight is not None:
-            warnings.warn(f"sample_weight is not supported for {self.__class__.__name__}", Warning)
+            warnings.warn(f"sample_weight is not supported for {self.__class__.__name__}: it is ignored",
+                          UserWarning)
 
         self.st_ = self._shapelets().fit(X[idx], y[idx])
         self.numerical_, self.categorical_ = list(range(len(self.st_.shapelets))), []

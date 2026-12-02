@@ -82,7 +82,7 @@ class PivotSelection:
             return DecisionTreeRegressor(**tree_params)
         return DecisionTreeClassifier(**tree_params)
 
-    def compute_descriptive(self, sub_matrix):
+    def compute_descriptive(self, sub_matrix, sample_weight=None):
         """
         Computes the descriptive (most central) instance for a class.
 
@@ -93,13 +93,15 @@ class PivotSelection:
         ----------
         sub_matrix : array-like
             Distance matrix for instances of a particular class.
+        sample_weight : array-like, default=None
+            Weights of the instances (the columns): the sum of the distances is weighted. If None, all 1.
 
         Returns
         -------
         int
             Index of the medoid (instance with minimum sum of distances to other instances).
         """
-        row_sums = sub_matrix.sum(axis=1)
+        row_sums = sub_matrix.sum(axis=1) if sample_weight is None else sub_matrix @ np.asarray(sample_weight)
         medoid_index = np.argmin(row_sums)
         return medoid_index
 
@@ -285,7 +287,8 @@ class PivotSelection:
                 disc_ids = self.compute_discriminative(sub_matrix_label, y, sample_weight=sample_weight,
                                                        check_input=check_input)
                 discriminatives += idx_label[disc_ids].tolist()
-                descriptives.append(idx_label[self.compute_descriptive(sub_matrix_label[idx_label])])
+                weights_label = None if sample_weight is None else np.asarray(sample_weight)[idx_label]
+                descriptives.append(idx_label[self.compute_descriptive(sub_matrix_label[idx_label], weights_label)])
 
         candidates = descriptives + discriminatives
         self.candidates_ = X[candidates]

@@ -217,7 +217,7 @@ class ProximityTransformer(ProximityComparisons, ShapeletTransformer):
         data_type : str, default=None
             Type of X, used as key of the cached values.
         sample_weight : numpy.ndarray, default=None
-            Not supported: must be None.
+            Not supported: ignored, with a warning (the selection of the shapelets does not use weights).
         context : RuleTree or None
             Tree being built, None outside a tree.
         node_id : str or None
@@ -232,8 +232,6 @@ class ProximityTransformer(ProximityComparisons, ShapeletTransformer):
 
         Raises
         ------
-        ValueError
-            If sample_weight is given.
         NoSplitFoundWarning
             If fewer than two shapelets are selected.
         """

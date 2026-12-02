@@ -101,7 +101,7 @@ class PartialProximityTransformer(ProximityComparisons, PartialPivotTransformer)
         data_type : str, default=None
             Type of X, used as key of the cached values.
         sample_weight : numpy.ndarray, default=None
-            Not supported: ignored with a warning.
+            Not supported: ignored, with a warning.
         context : RuleTree or None
             Tree being built, None outside a tree.
         node_id : str or None
