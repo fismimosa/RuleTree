@@ -28,18 +28,22 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
     gamma : float, default=0
         Minimum gain of a split.
     lam : float, default=1
-        L2 regularization of the leaf values and of the similarity scores.
+        L2 regularization of the leaf values; also of the similarity scores when the tree builds its
+        stump (base_stumps=None). A stump passed in base_stumps keeps its own lam for the gains: give it
+        the same value.
     max_depth : int, default=6
         Maximum depth of the tree.
     min_cover : float, default=1
-        Minimum cover (number of instances) of each child.
+        Minimum cover (number of instances) of each child; used only when the tree builds its stump.
     n_jobs : int, default=1
-        Passed to the stumps.
-    base_stumps : XGBoostStumpRegressor, default=None
-        If None or not an XGBoostStumpRegressor, XGBoostStumpRegressor(lam, min_cover, n_jobs) with a
-        warning.
-    max_leaf_nodes, min_samples_split, prune_useless_leaves, stump_selection, random_state
-        As in RuleTreeRegressor.
+        Passed to the stump built by the tree.
+    base_stumps : XGBoostStumpRegressor or list, default=None
+        XGBoost stumps (a stump, or a list as in RuleTree). If None,
+        XGBoostStumpRegressor(lam=lam, min_cover=min_cover, n_jobs=n_jobs); if it contains other stumps,
+        it is replaced by that stump, with a warning.
+    max_leaf_nodes, min_samples_split, prune_useless_leaves, stump_selection, random_state, exceptions
+        As in RuleTreeRegressor. leaf_prediction and target_weights are not used: the leaves predict
+        ``sum(y) / (n + lam)``.
 
     Attributes
     ----------
@@ -63,15 +67,18 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
     """
     def __init__(self, gamma=0, lam=1, max_depth=6, min_cover=1, n_jobs=1, base_stumps=None,
                  max_leaf_nodes=float('inf'), min_samples_split=2, prune_useless_leaves=True,
-                 stump_selection='random', random_state=None):
+                 stump_selection='random', random_state=None, exceptions='raise'):
         """Initialize the RuleTreeXGBoostRegressor; see the class documentation for the parameters."""
         # explicit parameters (not **kwargs): get_params, clone and to_dict see only the ones in the signature
-        if base_stumps is None or not issubclass(base_stumps.__class__, XGBoostStumpRegressor):
-            warnings.warn('base_stumps will be set as XGBoostTreeStumpRegressor.',)
+        if base_stumps is not None and not _only_xgboost_stumps(base_stumps):
+            warnings.warn('base_stumps must be XGBoostStumpRegressor: it is replaced by '
+                          'XGBoostStumpRegressor(lam=lam, min_cover=min_cover, n_jobs=n_jobs).', UserWarning)
+            base_stumps = None
+        if base_stumps is None:
             base_stumps = XGBoostStumpRegressor(lam=lam, n_jobs=n_jobs, min_cover=min_cover)
         super().__init__(max_leaf_nodes=max_leaf_nodes, min_samples_split=min_samples_split, max_depth=max_depth,
                          prune_useless_leaves=prune_useless_leaves, base_stumps=base_stumps,
-                         stump_selection=stump_selection, random_state=random_state)
+                         stump_selection=stump_selection, random_state=random_state, exceptions=exceptions)
         self.gamma = gamma
         self.lam = lam
         self.min_cover = min_cover
@@ -134,3 +141,12 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
         self._gamma_pruning(node.node_r)
 
         return node
+
+
+def _only_xgboost_stumps(base_stumps) -> bool:
+    """Whether base_stumps (a stump, or a list of stumps or of tuples (probability, stump[, data_types])) has
+    only XGBoostStumpRegressors."""
+    entries = base_stumps if isinstance(base_stumps, (list, tuple)) and not (
+        len(base_stumps) and isinstance(base_stumps[0], (int, float))) else [base_stumps]
+    stumps = [entry[1] if isinstance(entry, (list, tuple)) else entry for entry in entries]
+    return len(stumps) > 0 and all(isinstance(stump, XGBoostStumpRegressor) for stump in stumps)

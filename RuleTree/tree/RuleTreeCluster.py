@@ -39,19 +39,20 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
     Parameters
     ----------
     n_components : int, default=2
-        Number of principal components predicted by the stumps of each node.
+        Number of principal components predicted by the stumps of each node; fewer if the node has fewer
+        instances, or (numerical data) fewer features.
     clus_impurity : {'r2', 'bic'}, default='r2'
         Criterion to choose the split among the ones on the different components: the variance of the
         component explained by the split ('r2') or the Bayesian Information Criterion of the two
         clusters ('bic').
     bic_eps : float, default=0.0
         A split is kept only if it decreases the BIC of the node by more than bic_eps times its value.
-    max_leaf_nodes : int, default=inf
-        Maximum number of leaves.
+    max_leaf_nodes : int, float or None, default=inf
+        Maximum number of leaves. If None or inf, unlimited.
     min_samples_split : int, default=2
         Minimum number of instances to split a node.
-    max_depth : int, default=inf
-        Maximum depth of the tree (the root has depth 0).
+    max_depth : int, float or None, default=inf
+        Maximum depth of the tree (the root has depth 0). If None or inf, unlimited.
     prune_useless_leaves : bool, default=True
         Whether to merge, after fit, the sibling leaves with the same prediction.
     base_stumps : RuleTreeBaseStump or list, default=None
@@ -59,7 +60,8 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         DecisionTreeStumpRegressor().
     random_state : int, RandomState instance or None, default=None
         Seed of the principal component analysis and of the random choice of the stumps, also given
-        to the stumps without a random_state.
+        to the stumps without a random_state. If None, the analysis, the choice of the stumps and those
+        stumps are not reproducible.
     component_split : {'best', 'joint'}, default='best'
         How a node is split on its principal components. 'best' fits a stump on each component and
         keeps the best split according to ``clus_impurity``. 'joint' fits one stump on all the
@@ -68,6 +70,9 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         children, in the space of the components, as a k-means with two clusters whose border is a
         rule; ``clus_impurity`` is not used. With 'joint', the base stumps must support several
         targets (e.g. the decision tree, pivot and oblique stumps, not the fair stump).
+    exceptions : {'raise', 'ignore'}, default='raise'
+        What to do when a stump raises an error while splitting a node: raise it, or warn and go on
+        without that split (see :class:`RuleTree.tree.RuleTree.RuleTree`).
 
     Attributes
     ----------
@@ -106,7 +111,8 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
                  prune_useless_leaves=True,
                  base_stumps: Union[RegressorMixin, list] = None,
                  random_state=None,
-                 component_split: str = 'best'):
+                 component_split: str = 'best',
+                 exceptions='raise'):
         """Initialize the RuleTreeCluster; see the class documentation for the parameters."""
         if base_stumps is None:
             base_stumps = DecisionTreeStumpRegressor()
@@ -117,16 +123,20 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
                          prune_useless_leaves=prune_useless_leaves,
                          base_stumps=base_stumps,
                          stump_selection='random',
-                         random_state=random_state)
+                         random_state=random_state,
+                         exceptions=exceptions)
 
         self.n_components = n_components
         self.clus_impurity = clus_impurity
         self.bic_eps = bic_eps
         self.component_split = component_split
 
-        if self.clus_impurity not in ['bic', 'r2']:
-            raise ValueError('Unknown clustering impurity measure %s' % self.clus_impurity)
-        if self.component_split not in ['best', 'joint']:
+    def _check_parameters(self):
+        """Validate the parameters with a fixed set of values; called by fit and partial_fit."""
+        super()._check_parameters()
+        if self.clus_impurity not in ('bic', 'r2'):
+            raise ValueError(f"clus_impurity must be 'r2' or 'bic', got {self.clus_impurity!r}")
+        if self.component_split not in ('best', 'joint'):
             raise ValueError(f"component_split must be 'best' or 'joint', got {self.component_split!r}")
 
     def is_split_useless(self, data: dict, idx: np.ndarray, labels: np.ndarray):
@@ -172,8 +182,9 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         ----------
         X : numpy.ndarray of shape (n_samples, n_features)
             Tabular data.
-        y : None
-            Not used, present for API consistency.
+        y : numpy.ndarray, default=None
+            Target, passed to fit: not used by RuleTreeCluster, required by RuleTreeClusterClassifier
+            and RuleTreeClusterRegressor.
         **kwargs : dict
             Arguments passed to fit.
 
@@ -184,7 +195,7 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         """
         # non-optimized default implementation; override when a better
         # method is possible for a given clustering algorithm
-        self.fit(X, **kwargs)
+        self.fit(X, y, **kwargs)
         return self.predict(X)
 
     def queue_push(self, node: RuleTreeNode, idx: np.ndarray):
@@ -235,6 +246,8 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         n_components_split = min(self.n_components, len(idx))
 
         numerical, categorical = get_feature_types(X)
+        if len(categorical) == 0:  # PCA: at most one component per feature
+            n_components_split = min(n_components_split, X.shape[1])
 
         if len(categorical) == 0:  # all continuous
             principal_transform = light_famd.PCA(n_components=n_components_split, random_state=self.random_state)
@@ -244,6 +257,7 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
             principal_transform = light_famd.FAMD(n_components=n_components_split, random_state=self.random_state)
 
         y_pca = principal_transform.fit_transform(X[idx])
+        n_components_split = y_pca.shape[1]
         y_pca_all = np.zeros((X.shape[0], y_pca.shape[1]))
         y_pca_all[idx] = y_pca
 
@@ -378,19 +392,20 @@ class RuleTreeClusterClassifier(ClassifierMixin, RuleTreeCluster):
     Parameters
     ----------
     n_components : int, default=2
-        Number of principal components predicted by the stumps of each node.
+        Number of principal components predicted by the stumps of each node; fewer if the node has fewer
+        instances, or (numerical data) fewer features.
     clus_impurity : {'r2', 'bic'}, default='r2'
         Criterion to choose the split among the ones on the different components: the variance of the
         component explained by the split ('r2') or the Bayesian Information Criterion of the two
         clusters ('bic').
     bic_eps : float, default=0.0
         A split is kept only if it decreases the BIC of the node by more than bic_eps times its value.
-    max_leaf_nodes : int, default=inf
-        Maximum number of leaves.
+    max_leaf_nodes : int, float or None, default=inf
+        Maximum number of leaves. If None or inf, unlimited.
     min_samples_split : int, default=2
         Minimum number of instances to split a node.
-    max_depth : int, default=inf
-        Maximum depth of the tree (the root has depth 0).
+    max_depth : int, float or None, default=inf
+        Maximum depth of the tree (the root has depth 0). If None or inf, unlimited.
     prune_useless_leaves : bool, default=True
         Whether to merge, after fit, the sibling leaves with the same prediction.
     base_stumps : RuleTreeBaseStump or list, default=None
@@ -398,7 +413,8 @@ class RuleTreeClusterClassifier(ClassifierMixin, RuleTreeCluster):
         DecisionTreeStumpRegressor().
     random_state : int, RandomState instance or None, default=None
         Seed of the principal component analysis and of the random choice of the stumps, also given
-        to the stumps without a random_state.
+        to the stumps without a random_state. If None, the analysis, the choice of the stumps and those
+        stumps are not reproducible.
     component_split : {'best', 'joint'}, default='best'
         How a node is split on its principal components. 'best' fits a stump on each component and
         keeps the best split according to ``clus_impurity``. 'joint' fits one stump on all the
@@ -484,19 +500,20 @@ class RuleTreeClusterRegressor(RegressorMixin, RuleTreeCluster):
     Parameters
     ----------
     n_components : int, default=2
-        Number of principal components predicted by the stumps of each node.
+        Number of principal components predicted by the stumps of each node; fewer if the node has fewer
+        instances, or (numerical data) fewer features.
     clus_impurity : {'r2', 'bic'}, default='r2'
         Criterion to choose the split among the ones on the different components: the variance of the
         component explained by the split ('r2') or the Bayesian Information Criterion of the two
         clusters ('bic').
     bic_eps : float, default=0.0
         A split is kept only if it decreases the BIC of the node by more than bic_eps times its value.
-    max_leaf_nodes : int, default=inf
-        Maximum number of leaves.
+    max_leaf_nodes : int, float or None, default=inf
+        Maximum number of leaves. If None or inf, unlimited.
     min_samples_split : int, default=2
         Minimum number of instances to split a node.
-    max_depth : int, default=inf
-        Maximum depth of the tree (the root has depth 0).
+    max_depth : int, float or None, default=inf
+        Maximum depth of the tree (the root has depth 0). If None or inf, unlimited.
     prune_useless_leaves : bool, default=True
         Whether to merge, after fit, the sibling leaves with the same prediction.
     base_stumps : RuleTreeBaseStump or list, default=None
@@ -504,7 +521,8 @@ class RuleTreeClusterRegressor(RegressorMixin, RuleTreeCluster):
         DecisionTreeStumpRegressor().
     random_state : int, RandomState instance or None, default=None
         Seed of the principal component analysis and of the random choice of the stumps, also given
-        to the stumps without a random_state.
+        to the stumps without a random_state. If None, the analysis, the choice of the stumps and those
+        stumps are not reproducible.
     component_split : {'best', 'joint'}, default='best'
         How a node is split on its principal components. 'best' fits a stump on each component and
         keeps the best split according to ``clus_impurity``. 'joint' fits one stump on all the

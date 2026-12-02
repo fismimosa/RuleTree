@@ -38,9 +38,13 @@ def test_cluster_post_fit_fix_is_idempotent(blobs):
     assert np.array_equal(model.predict(X), labels)
 
 
-def test_cluster_invalid_impurity():
-    with pytest.raises(ValueError):
-        RuleTreeCluster(clus_impurity="unknown")
+def test_cluster_invalid_impurity(blobs):
+    """Checked at fit time, so also after set_params."""
+    X, _ = blobs
+    with pytest.raises(ValueError, match="clus_impurity"):
+        RuleTreeCluster(clus_impurity="unknown").fit(X)
+    with pytest.raises(ValueError, match="clus_impurity"):
+        RuleTreeCluster().set_params(clus_impurity="unknown").fit(X)
 
 
 def test_cluster_classifier(iris):
@@ -151,6 +155,21 @@ def test_joint_component_split_in_all_the_cluster_trees(iris, diabetes):
     assert np.array_equal(loaded.predict(X), classifier.predict(X))
 
 
-def test_invalid_component_split():
+def test_invalid_component_split(blobs):
+    X, _ = blobs
     with pytest.raises(ValueError, match="component_split"):
-        RuleTreeCluster(component_split="all")
+        RuleTreeCluster(component_split="all").fit(X)
+    with pytest.raises(ValueError, match="component_split"):
+        RuleTreeCluster().set_params(component_split="JOINT").fit(X)
+
+
+def test_default_n_components_with_one_feature(blobs):
+    X, _ = blobs
+    labels = RuleTreeCluster(max_depth=2, random_state=0).fit_predict(X[:, :1])
+    assert len(np.unique(labels)) > 1
+
+
+def test_fit_predict_passes_the_target(iris):
+    X, y = iris
+    labels = RuleTreeClusterClassifier(max_depth=2, random_state=0).fit_predict(X, y)
+    assert set(labels.tolist()) <= set(y.tolist())

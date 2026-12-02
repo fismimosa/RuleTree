@@ -22,12 +22,12 @@ class RuleTreeClassifier(ClassifierMixin, RuleTree):
 
     Parameters
     ----------
-    max_leaf_nodes : int, default=inf
-        Maximum number of leaves.
+    max_leaf_nodes : int, float or None, default=inf
+        Maximum number of leaves. If None or inf, unlimited.
     min_samples_split : int, default=2
         Minimum number of instances to split a node.
-    max_depth : int, default=inf
-        Maximum depth of the tree (the root has depth 0).
+    max_depth : int, float or None, default=inf
+        Maximum depth of the tree (the root has depth 0). If None or inf, unlimited.
     prune_useless_leaves : bool, default=True
         Whether to merge, after fit, the sibling leaves with the same prediction.
     base_stumps : RuleTreeBaseStump or list, default=None
@@ -36,7 +36,11 @@ class RuleTreeClassifier(ClassifierMixin, RuleTree):
     stump_selection : {'random', 'best'}, default='random'
         How the stump of each node is chosen among base_stumps.
     random_state : int, RandomState instance or None, default=None
-        Seed of the random choice of the stumps, also given to the stumps without a random_state.
+        Seed of the random choice of the stumps, also given to the stumps without a random_state. If
+        None, the choice of the stumps and those stumps are not reproducible.
+    exceptions : {'raise', 'ignore'}, default='raise'
+        What to do when a stump raises an error while splitting a node: raise it, or warn and go on
+        without that split (see :class:`RuleTree.tree.RuleTree.RuleTree`).
 
     Attributes
     ----------
@@ -73,7 +77,8 @@ class RuleTreeClassifier(ClassifierMixin, RuleTree):
                  prune_useless_leaves=True,
                  base_stumps: Union[ClassifierMixin, list] = None,
                  stump_selection: str = 'random',
-                 random_state=None
+                 random_state=None,
+                 exceptions='raise'
                  ):
         """Initialize the RuleTreeClassifier; see the class documentation for the parameters."""
         if base_stumps is None:
@@ -85,7 +90,8 @@ class RuleTreeClassifier(ClassifierMixin, RuleTree):
                          prune_useless_leaves=prune_useless_leaves,
                          base_stumps=base_stumps,
                          stump_selection=stump_selection,
-                         random_state=random_state)
+                         random_state=random_state,
+                         exceptions=exceptions)
 
     def check_additional_halting_condition(self, y, curr_idx: np.ndarray):
         """

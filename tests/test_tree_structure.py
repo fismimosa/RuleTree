@@ -119,3 +119,36 @@ def test_local_interpretation_of_a_regressor(diabetes, joint_contribution):
     assert np.allclose(prediction, model.predict(X))
     totals = [sum(c.values()) for c in contributions] if joint_contribution else contributions.sum(axis=1)
     assert np.allclose(prediction, bias + np.array(totals))
+
+
+def test_max_leaf_nodes_none_is_unlimited(iris):
+    X, y = iris
+    model = RuleTreeClassifier(max_depth=3, random_state=0)
+    reference = model.fit(X, y).predict(X)
+    model.set_params(max_leaf_nodes=None)
+    assert model.get_params()["max_leaf_nodes"] is None
+    assert np.array_equal(model.fit(X, y).predict(X), reference)
+
+
+@pytest.mark.parametrize("parameter, value", [("stump_selection", "first"), ("exceptions", "warn")])
+def test_invalid_parameters_are_checked_at_fit(iris, parameter, value):
+    X, y = iris
+    with pytest.raises(ValueError, match=parameter):
+        RuleTreeClassifier().set_params(**{parameter: value}).fit(X, y)
+
+
+@pytest.mark.parametrize("stump_selection", ["random", "best"])
+def test_exceptions_ignore_warns_and_makes_a_leaf(iris, stump_selection):
+    from RuleTree.stumps.classification import DecisionTreeStumpClassifier
+
+    class FailingStump(DecisionTreeStumpClassifier):
+        def fit(self, *args, **kwargs):
+            raise RuntimeError("broken stump")
+
+    X, y = iris
+    model = RuleTreeClassifier(base_stumps=FailingStump(), stump_selection=stump_selection)
+    with pytest.raises(RuntimeError, match="broken stump"):
+        model.fit(X, y)
+    with pytest.warns(RuntimeWarning, match="broken stump"):
+        model.set_params(exceptions="ignore").fit(X, y)
+    assert model.root.is_leaf()

@@ -8,7 +8,6 @@ import importlib
 import json
 import numbers
 import random
-import traceback
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
@@ -42,12 +41,12 @@ class RuleTree(RuleTreeBase, ABC):
 
     Parameters
     ----------
-    max_leaf_nodes : int, default=None
-        Maximum number of leaves. If None, unlimited.
+    max_leaf_nodes : int, float or None
+        Maximum number of leaves. If None or inf, unlimited.
     min_samples_split : int
         Minimum number of instances to split a node.
-    max_depth : int
-        Maximum depth of the tree (the root has depth 0).
+    max_depth : int, float or None
+        Maximum depth of the tree (the root has depth 0). If None or inf, unlimited.
     prune_useless_leaves : bool
         Whether to merge, after fit, the sibling leaves with the same prediction.
     base_stumps : RuleTreeBaseStump or list
@@ -62,12 +61,16 @@ class RuleTree(RuleTreeBase, ABC):
           split equally among its data types.
     stump_selection : {'random', 'best'}
         How the stump of each node is chosen: at random according to the probabilities, or the one
-        with the highest gain among all the stumps and data types.
+        with the highest gain among all the stumps and data types (the probabilities are then ignored).
+        Other values raise ValueError at fit time.
     random_state : int, RandomState instance or None
         Seed of the random choice of the stumps, also given to the stumps whose random_state is None
-        (so that they do not break ties at random).
+        (so that they do not break ties at random). If None, the choice of the stumps and the stumps
+        without a random_state are not reproducible.
     exceptions : {'raise', 'ignore'}, default='raise'
-        What to do when a stump raises an error: raise it, or make the node a leaf and warn.
+        What to do when a stump raises an error while splitting a node: raise it, or warn
+        (RuntimeWarning) and, with stump_selection='random', make the node a leaf; with 'best', skip
+        that stump (the node becomes a leaf if no stump is left).
 
     Attributes
     ----------
@@ -99,7 +102,7 @@ class RuleTree(RuleTreeBase, ABC):
         self.root:Optional[RuleTreeNode] = None
         self.queue = []
 
-        self.max_leaf_nodes = float("inf") if max_leaf_nodes is None else max_leaf_nodes
+        self.max_leaf_nodes = max_leaf_nodes
         self.min_samples_split = min_samples_split
         self.max_depth = max_depth
         self.prune_useless_leaves = prune_useless_leaves
@@ -108,9 +111,14 @@ class RuleTree(RuleTreeBase, ABC):
         self.stump_selection = stump_selection
 
         self.random_state = random_state
-        if exceptions not in ['raise', 'ignore']:
-            raise ValueError("exception must me either raise or ignore")
         self.exceptions = exceptions
+
+    def _check_parameters(self):
+        """Validate the parameters with a fixed set of values; called by fit and partial_fit."""
+        if self.exceptions not in ('raise', 'ignore'):
+            raise ValueError(f"exceptions must be 'raise' or 'ignore', got {self.exceptions!r}")
+        if self.stump_selection not in ('random', 'best'):
+            raise ValueError(f"stump_selection must be 'random' or 'best', got {self.stump_selection!r}")
 
     def _parse_base_stumps(self) -> list[tuple[float, RuleTreeBaseStump, Optional[tuple]]]:
         """Normalize ``base_stumps`` into a list of ``(probability, stump, data_types)``."""
@@ -268,6 +276,7 @@ class RuleTree(RuleTreeBase, ABC):
             If no input is given, the inputs have different numbers of instances, or no stump supports
             the provided data.
         """
+        self._check_parameters()
         y = self._check_target(y)
         data = self._validate_inputs(X=X, y=y, X_ts=X_ts, X_img=X_img, X_txt=X_txt)
 
@@ -321,6 +330,7 @@ class RuleTree(RuleTreeBase, ABC):
         if self.root is None:
             return self.fit(X=X, y=y, X_ts=X_ts, X_img=X_img, X_txt=X_txt, sample_weight=sample_weight)
 
+        self._check_parameters()
         y = self._check_target(y)
         data = self._validate_inputs(X=X, y=y, X_ts=X_ts, X_img=X_img, X_txt=X_txt)
 
@@ -356,11 +366,12 @@ class RuleTree(RuleTreeBase, ABC):
         """
         nbr_curr_nodes = 0
         y_split = self._split_target(y)  # the target seen by the stumps; the nodes use y
-        while len(self.queue) > 0 and nbr_curr_nodes + len(self.queue) < self.max_leaf_nodes:
+        max_leaf_nodes = float("inf") if self.max_leaf_nodes is None else self.max_leaf_nodes
+        while len(self.queue) > 0 and nbr_curr_nodes + len(self.queue) < max_leaf_nodes:
             idx, current_node = self.queue_pop()
 
             if (len(idx) < self.min_samples_split
-                    or nbr_curr_nodes + len(self.queue) + 1 >= self.max_leaf_nodes
+                    or nbr_curr_nodes + len(self.queue) + 1 >= max_leaf_nodes
                     or (self.max_depth is not None and current_node.get_depth() >= self.max_depth)
                     or self.check_additional_halting_condition(y=y, curr_idx=idx)):
                 self.make_leaf(current_node)
@@ -375,14 +386,12 @@ class RuleTree(RuleTreeBase, ABC):
                 self.make_leaf(node=current_node)
                 nbr_curr_nodes += 1
                 continue
-            except (ValueError, AttributeError, IndexError) as e:
+            except Exception as e:
                 if self.exceptions == 'raise':
                     raise e
                 self.make_leaf(node=current_node)
                 nbr_curr_nodes += 1
-                warning = RuntimeWarning(*e.args)
-                warning.with_traceback(e.__traceback__)
-                warnings.warn(warning)
+                _warn_ignored(e, current_node.node_id)
                 continue
 
             if self.is_split_useless(data, idx, labels):
@@ -474,7 +483,7 @@ class RuleTree(RuleTreeBase, ABC):
                 except Exception as e:
                     if self.exceptions == 'raise':
                         raise e
-                    traceback.print_exc()
+                    _warn_ignored(e, node_id, stump)
                     continue
 
             if len(clfs) == 0:
@@ -483,7 +492,7 @@ class RuleTree(RuleTreeBase, ABC):
             return clfs[np.argmax(info_gains)]
 
         else:
-            raise TypeError('Unknown stump selection method')
+            raise ValueError(f"stump_selection must be 'random' or 'best', got {self.stump_selection!r}")
 
     def is_split_useless(self, data: dict, idx: np.ndarray, labels: np.ndarray) -> bool:
         """
@@ -786,7 +795,7 @@ class RuleTree(RuleTreeBase, ABC):
         return prediction, np.tile(bias, (len(leaves),) + (1,) * bias.ndim), contributions
 
     @classmethod
-    def print_rules(cls, rules: dict=None, digits=2, indent: int = 0, ):
+    def print_rules(cls, rules: dict, digits=2, indent: int = 0, ):
         """
         Print rules as an indented list of conditions and outputs.
 
@@ -1087,3 +1096,9 @@ class RuleTree(RuleTreeBase, ABC):
             Node id -> RuleTreeNode.
         """
         return self.root.get_leaf_nodes()
+
+
+def _warn_ignored(error: Exception, node_id, stump=None):
+    """Warn about an error of a stump ignored because of exceptions='ignore'."""
+    where = f"node {node_id!r}" + ("" if stump is None else f", stump {stump.__class__.__name__}")
+    warnings.warn(f"Error ignored ({where}): {type(error).__name__}: {error}", RuntimeWarning, stacklevel=3)
