@@ -87,7 +87,7 @@ class RuleTreeBaseGainSplitter(RuleTreeBaseSplitter, ABC):
         return (values[:-1] + values[1:]) / 2
 
     def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context,
-            node_id, cache):
+            node_id, cache, X_original=None):
         """
         Test every candidate split and keep the one with the highest gain.
 
@@ -111,6 +111,10 @@ class RuleTreeBaseGainSplitter(RuleTreeBaseSplitter, ABC):
             Identifier of the node, e.g. ``"Rl"`` (``context.get_node_by_id(node_id)``), None outside a tree.
         cache : dict or None
             Cache of the tree (namespace -> dictionary of values), None outside a tree.
+        X_original : numpy.ndarray, default=None
+            Data of the instances in the node before the transformer (of the data type of the stump),
+            passed by the stump to every splitter; None outside a stump. Most splitters do not use it
+            (FairSplitter reads the sensitive attribute from it).
 
         Returns
         -------

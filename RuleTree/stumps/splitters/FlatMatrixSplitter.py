@@ -189,7 +189,7 @@ class FlatMatrixSplitter(RuleTreeBaseSplitter, ABC):
         return max(1, self.min_samples_leaf)
 
     def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context,
-            node_id, cache):
+            node_id, cache, X_original=None):
         """
         Evaluate all the candidate splits and keep the one with the highest gain. Among splits with the
         same gain, the first one: numerical before categorical, in the order of the columns.
@@ -215,6 +215,10 @@ class FlatMatrixSplitter(RuleTreeBaseSplitter, ABC):
         cache : dict or None
             Cache of the tree (namespace -> dictionary of values), None outside a tree: the component
             decides whether and how to use it (the ones of the library use ``self._get_cache(cache)``).
+        X_original : numpy.ndarray, default=None
+            Data of the instances in the node before the transformer (of the data type of the stump),
+            passed by the stump to every splitter; None outside a stump. Most splitters do not use it
+            (FairSplitter reads the sensitive attribute from it).
 
         Returns
         -------

@@ -93,8 +93,8 @@ class Stump(RuleTreeBaseStump):
         selected type (with the indices of the node; its cache is in the tree), the splitter on the
         feature matrix of the node; then the transformer keeps only what is needed by the chosen feature
         (and the splitter is fitted again if the feature matrix changes). The transformer and the
-        splitter also receive the tree (``context``) and ``node_id``; a splitter with ``uses_data``
-        also receives the data of the node (``data``).
+        splitter also receive the tree (``context``) and ``node_id``; the splitter also receives the data
+        of the node before the transformer (``X_original``).
 
         Parameters
         ----------
@@ -142,9 +142,8 @@ class Stump(RuleTreeBaseStump):
         def fit_splitter():
             splitter = self._make_splitter()
             X_node = transformer.transform(X[idx], context=context, node_id=node_id, cache=cache)
-            data_kwargs = {"data": X[idx]} if getattr(splitter, "uses_data", False) else {}
             return splitter.fit(X_node, y[idx], transformer.numerical_, transformer.categorical_, sample_weight_idx,
-                                check_input, context=context, node_id=node_id, cache=cache, **data_kwargs)
+                                check_input, context=context, node_id=node_id, cache=cache, X_original=X[idx])
 
         splitter = fit_splitter()
         feature = transformer.select(splitter.feature_)

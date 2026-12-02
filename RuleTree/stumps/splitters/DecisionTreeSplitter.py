@@ -100,7 +100,7 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
         """
 
     def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context,
-            node_id, cache):
+            node_id, cache, X_original=None):
         """
         Find the best split: the threshold of the scikit-learn tree on the numerical features (halfway
         between the two values of a binary feature), replaced by a categorical split if one has a higher
@@ -126,6 +126,10 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
             Identifier of the node, e.g. ``"Rl"`` (``context.get_node_by_id(node_id)``), None outside a tree.
         cache : dict or None
             Cache of the tree (namespace -> dictionary of values), None outside a tree.
+        X_original : numpy.ndarray, default=None
+            Data of the instances in the node before the transformer (of the data type of the stump),
+            passed by the stump to every splitter; None outside a stump. Most splitters do not use it
+            (FairSplitter reads the sensitive attribute from it).
 
         Returns
         -------

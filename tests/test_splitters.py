@@ -177,11 +177,11 @@ def test_fair_split_reads_the_sensitive_attribute_from_the_data():
     X_fair, y = _fair_data()
     transformed = X_fair[:, :2]  # e.g. the matrix of a transformer, without the sensitive attribute
     splitter = FairSplitter(sensible_attribute=2).fit(transformed, y, [0, 1], [], context=None, node_id=None,
-                                                     cache=None, data=X_fair)
+                                                     cache=None, X_original=X_fair)
     assert splitter.feature_ == 0
     with pytest.raises(ValueError, match="tabular data"):
         FairSplitter().fit(transformed, y, [0, 1], [], context=None, node_id=None, cache=None,
-                           data=np.zeros((len(y), 2, 3)))
+                           X_original=np.zeros((len(y), 2, 3)))
 
 
 def test_update_statistics():

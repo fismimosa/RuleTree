@@ -394,7 +394,7 @@ The gain of a split is the decrease of impurity relative to the impurity of the 
    candidates get the same gain, the split is chosen by the penalty alone, and the result depends on
    the units of the target. The relative gain is in [0, 1] and does not depend on them.
 
-The stump passes the data of the node to its splitter, so
+The stump passes the data of the node before the transformer to its splitter (``X_original``), so
 :class:`~RuleTree.stumps.splitters.FairSplitter` also works with other transformers, e.g.
 ``Stump(PivotTransformer(...), FairSplitter(...))``: the sensitive attribute is always read from
 the data, but the features built by the transformer (here the distances to the pivots) may depend

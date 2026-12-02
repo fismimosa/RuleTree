@@ -14,7 +14,9 @@ class RuleTreeBaseSplitter(BaseEstimator, ABC):
     feature matrix: a threshold on a numerical feature (``x <= threshold`` goes to the left child)
     or a value of a categorical feature (``x == value`` goes to the left child).
 
-    A new splitter implements :meth:`fit`, which sets the attributes below; :meth:`apply`,
+    A new splitter implements :meth:`fit`, which sets the attributes below and receives, besides the
+    feature matrix of the transformer, the data of the node before the transformer (``X_original``);
+    :meth:`apply`,
     :meth:`get_state` and :meth:`set_state` work for any split of this form. Splitters are
     scikit-learn estimators: their parameters are the arguments of ``__init__``.
 
@@ -22,11 +24,6 @@ class RuleTreeBaseSplitter(BaseEstimator, ABC):
     ----------
     task : str
         Kind of target: MODEL_TYPE_CLF (classification) or MODEL_TYPE_REG (regression). Class attribute.
-    uses_data : bool
-        Whether the splitter also needs the data of the node, besides the feature matrix of the
-        transformer: if True, the stump passes it to :meth:`fit` as the keyword argument ``data`` (the
-        instances of the node, of the data type of the stump). Class attribute, False by default; e.g.
-        FairSplitter reads the sensitive attribute from it.
     feature_ : int
         Column of the matrix used by the split.
     threshold_ : float or object
@@ -54,7 +51,7 @@ class RuleTreeBaseSplitter(BaseEstimator, ABC):
     ...     task = MODEL_TYPE_REG
     ...
     ...     def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context, node_id,
-    ...             cache):
+    ...             cache, X_original=None):
     ...         self.feature_ = numerical[0]
     ...         self.threshold_ = float(np.median(X[:, self.feature_]))
     ...         self.is_categorical_, self.gain_, self.impurity_ = False, 0.0, None
@@ -67,15 +64,12 @@ class RuleTreeBaseSplitter(BaseEstimator, ABC):
     # MODEL_TYPE_CLF or MODEL_TYPE_REG: the kind of target the splitter works with
     task = None
 
-    # whether fit also receives the data of the node, as the keyword argument data
-    uses_data = False
-
     # fitted attributes saved by get_state
     _state = ("feature_", "threshold_", "is_categorical_", "gain_", "impurity_")
 
     @abstractmethod
     def fit(self, X: np.ndarray, y: np.ndarray, numerical: list, categorical: list, sample_weight=None,
-            check_input=True, *, context, node_id, cache):
+            check_input=True, *, context, node_id, cache, X_original=None):
         """
         Find the best split of X.
 
@@ -101,6 +95,10 @@ class RuleTreeBaseSplitter(BaseEstimator, ABC):
         cache : dict or None
             Cache of the tree (namespace -> dictionary of values), None outside a tree: the component
             decides whether and how to use it (the ones of the library use ``self._get_cache(cache)``).
+        X_original : numpy.ndarray, default=None
+            Data of the instances in the node before the transformer (of the data type of the stump),
+            passed by the stump to every splitter; None outside a stump. Most splitters do not use it
+            (FairSplitter reads the sensitive attribute from it).
 
         Returns
         -------

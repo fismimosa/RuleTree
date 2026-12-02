@@ -43,7 +43,7 @@ class RecordingTransformer(MatrixTransformer):
 
 class RecordingSplitter(ClassificationSplitter):
     def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context, node_id,
-            cache):
+            cache, X_original=None):
         record("splitter", context, node_id)
         CACHES.append(("splitter", cache))
         return super().fit(X, y, numerical, categorical, sample_weight, check_input,

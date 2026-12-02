@@ -373,7 +373,7 @@ keeps the one that reduces the variance most:
        task = MODEL_TYPE_REG
 
        def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context,
-               node_id, cache):
+               node_id, cache, X_original=None):
            self.feature_, self.gain_ = None, -np.inf
            for feature in numerical:
                threshold = float(np.median(X[:, feature]))
@@ -410,10 +410,11 @@ keeps the one that reduces the variance most:
        |--- X_2 > 0.012
             output: 224.38
 
-A splitter that also needs the original data of the node, besides the feature matrix of the
-transformer, sets the class attribute ``uses_data = True``: the stump then passes the instances of
-the node to ``fit`` as the keyword argument ``data``. :class:`~RuleTree.stumps.splitters.FairSplitter`
-uses it to read the sensitive attribute whatever the transformer.
+Besides the feature matrix of the transformer, the stump passes to ``fit`` the data of the node before
+the transformer, as the keyword argument ``X_original`` (None when the splitter is used on its own): a
+splitter that does not need it just accepts it.
+:class:`~RuleTree.stumps.splitters.FairSplitter` uses it to read the sensitive attribute whatever the
+transformer.
 
 
 A stump with its own name and parameters

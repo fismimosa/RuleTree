@@ -289,21 +289,17 @@ def test_shapelet_selection_must_match_the_task(time_series):
             X_ts, y, context=None, node_id=None, cache=None)
 
 
-def test_stump_passes_the_data_only_to_the_splitters_that_use_it(diabetes):
-    """uses_data is opt-in: the other splitters keep the fit signature without data."""
+def test_stump_passes_the_original_data_to_the_splitter(diabetes):
     X, y = diabetes
     received = {}
 
-    class DataSplitter(RegressionSplitter):
-        uses_data = True
-
+    class RecordingSplitter(RegressionSplitter):
         def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context, node_id,
-                cache, data=None):
-            received["data"] = data
+                cache, X_original=None):
+            received["X_original"] = X_original
             return super().fit(X, y, numerical, categorical, sample_weight, check_input, context=context,
-                               node_id=node_id, cache=cache)
+                               node_id=node_id, cache=cache, X_original=X_original)
 
-    Stump(PivotTransformer(MODEL_TYPE_REG), DataSplitter()).fit(X[:60], y[:60], context=None, node_id=None,
-                                                                cache=None)
-    assert received["data"].shape == X[:60].shape  # the data, not the distances from the pivots
-    Stump(MatrixTransformer(), RegressionSplitter()).fit(X[:60], y[:60], context=None, node_id=None, cache=None)
+    Stump(PivotTransformer(MODEL_TYPE_REG), RecordingSplitter()).fit(X[:60], y[:60], context=None, node_id=None,
+                                                                     cache=None)
+    assert np.array_equal(received["X_original"], X[:60])  # the data, not the distances from the pivots

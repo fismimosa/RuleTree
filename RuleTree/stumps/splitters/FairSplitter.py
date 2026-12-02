@@ -28,8 +28,8 @@ class FairSplitter(FlatMatrixRegressionSplitter):
        target is not close to 0 in scale (every candidate gets the same gain, so the split is chosen
        by the penalty alone and ties go to the first feature) and depends on the units of the target.
 
-    The sensitive attribute is read from the data of the node, which the stump passes to the splitter
-    (``uses_data``): with MatrixTransformer the columns of the feature matrix are the ones of the data, and
+    The sensitive attribute is read from the data of the node before the transformer, which the stump
+    passes to the splitter (``X_original``): with MatrixTransformer the columns of the feature matrix are the ones of the data, and
     the column of the sensitive attribute is excluded from the candidates. With transformers that combine
     the columns (e.g. pivots or oblique splits), the attribute is still read from the data, but the
     features they build may depend on it: to keep it out of the splits, use MatrixTransformer.
@@ -107,9 +107,6 @@ class FairSplitter(FlatMatrixRegressionSplitter):
     >>> model = RuleTreeRegressor(max_depth=2, base_stumps=Stump(MatrixTransformer(), splitter)).fit(X, y)
     """
 
-    # the stump passes the data of the node (data=...) to fit: the sensitive attribute is read from it
-    uses_data = True
-
     _penalties = ("balance", "mfc", "privacy")
 
     def __init__(self,
@@ -136,16 +133,16 @@ class FairSplitter(FlatMatrixRegressionSplitter):
         self.use_t = use_t
 
     def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context,
-            node_id, cache, data=None):
+            node_id, cache, X_original=None):
         """
         Find the split with the highest penalized gain among the thresholds of the numerical features (the
         sensitive attribute excluded); see FlatMatrixSplitter.fit for the other parameters.
 
         Parameters
         ----------
-        data : numpy.ndarray of shape (n_samples, n_columns), default=None
-            Data of the instances in the node, passed by the stump, from which the sensitive attribute is
-            read. If None, X is the data (the splitter used on its own, or with MatrixTransformer).
+        X_original : numpy.ndarray of shape (n_samples, n_columns), default=None
+            Data of the instances in the node before the transformer, passed by the stump, from which the
+            sensitive attribute is read. If None, X is the data (the splitter used on its own).
 
         Returns
         -------
@@ -163,7 +160,7 @@ class FairSplitter(FlatMatrixRegressionSplitter):
         if self.penalty not in self._penalties:
             raise ValueError(f"penalty must be one of {self._penalties}, got {self.penalty!r}")
 
-        source = X if data is None else np.asarray(data)
+        source = X if X_original is None else np.asarray(X_original)
         if source.ndim != 2:
             raise ValueError(f"FairSplitter reads the sensitive attribute from a column of tabular data, got data "
                              f"of shape {source.shape}")
@@ -178,7 +175,7 @@ class FairSplitter(FlatMatrixRegressionSplitter):
                 raise ValueError(f"ideal_distribution has no fraction for the values {missing} of the sensitive "
                                  f"attribute")
 
-        if data is None:
+        if X_original is None:
             excluded = {column}
             self._protected_categorical = column in set(categorical)
         else:  # the columns of X that are the sensitive attribute (all of them with MatrixTransformer)
@@ -186,7 +183,8 @@ class FairSplitter(FlatMatrixRegressionSplitter):
             self._protected_categorical = False  # decided from the values by compute_t_closeness
         try:
             return super().fit(X, y, [feature for feature in numerical if feature not in excluded], [],
-                               sample_weight, check_input, context=context, node_id=node_id, cache=cache)
+                               sample_weight, check_input, context=context, node_id=node_id, cache=cache,
+                               X_original=X_original)
         finally:
             del self._protected, self._protected_categorical
 
