@@ -70,6 +70,12 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         children, in the space of the components, as a k-means with two clusters whose border is a
         rule; ``clus_impurity`` is not used. With 'joint', the base stumps must support several
         targets (e.g. the decision tree, pivot and oblique stumps, not the fair stump).
+    exclude_sensitive_attribute : bool, default=True
+        With fair stumps (FairTreeStumpRegressor, or a Stump with a FairSplitter), whether their
+        sensitive attribute (``sensible_attribute``) is left out of the principal components and of the
+        BIC: otherwise the components, which the stumps predict, also describe the sensitive attribute,
+        and the tree is pushed to split on the features related to it. The stumps still receive it, to
+        measure the fairness of the splits. Without fair stumps it has no effect.
     exceptions : {'raise', 'ignore'}, default='raise'
         What to do when a stump raises an error while splitting a node: raise it, or warn and go on
         without that split (see :class:`RuleTree.tree.RuleTree.RuleTree`).
@@ -112,7 +118,8 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
                  base_stumps: Union[RegressorMixin, list] = None,
                  random_state=None,
                  component_split: str = 'best',
-                 exceptions='raise'):
+                 exceptions='raise',
+                 exclude_sensitive_attribute: bool = True):
         """Initialize the RuleTreeCluster; see the class documentation for the parameters."""
         if base_stumps is None:
             base_stumps = DecisionTreeStumpRegressor()
@@ -130,6 +137,7 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         self.clus_impurity = clus_impurity
         self.bic_eps = bic_eps
         self.component_split = component_split
+        self.exclude_sensitive_attribute = exclude_sensitive_attribute
 
     def _check_parameters(self):
         """Validate the parameters with a fixed set of values; called by fit and partial_fit."""
@@ -162,10 +170,31 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
 
         # CHECK BIC DECREASE
         X = data[DATA_TYPE_TABULAR]
+        X = self._clustering_features(X)
         bic_parent = bic(X[idx], [0] * len(idx))
         bic_children = bic(X[idx], (np.array(labels) - 1).tolist())
 
         return bic_parent < bic_children - self.bic_eps * np.abs(bic_parent)
+
+    def _sensitive_columns(self, n_columns: int) -> list:
+        """Columns of the sensitive attributes of the fair stumps among the candidate splits."""
+        columns = set()
+        for _, stump, _ in self.candidate_splits_:
+            for component in (stump, getattr(stump, "splitter", None)):
+                column = getattr(component, "sensible_attribute", None)
+                if column is not None:
+                    columns.add(int(column) % n_columns)
+        return sorted(columns)
+
+    def _clustering_features(self, X: np.ndarray) -> np.ndarray:
+        """The columns of X used by the principal components and by the BIC (see exclude_sensitive_attribute)."""
+        if not self.exclude_sensitive_attribute:
+            return X
+        excluded = self._sensitive_columns(X.shape[1])
+        if len(excluded) == X.shape[1]:
+            raise ValueError("All the columns are sensitive attributes: nothing is left for the principal "
+                             "components (use exclude_sensitive_attribute=False)")
+        return np.delete(X, excluded, axis=1) if excluded else X
 
     def _set_candidate_splits(self, data: dict):
         """Candidate splits, as in RuleTree; clustering supports only tabular data."""
@@ -245,6 +274,7 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         X = data[DATA_TYPE_TABULAR]
         n_components_split = min(self.n_components, len(idx))
 
+        X = self._clustering_features(X)  # the stumps receive data, with the sensitive attributes
         numerical, categorical = get_feature_types(X)
         if len(categorical) == 0:  # PCA: at most one component per feature
             n_components_split = min(n_components_split, X.shape[1])
@@ -423,6 +453,12 @@ class RuleTreeClusterClassifier(ClassifierMixin, RuleTreeCluster):
         children, in the space of the components, as a k-means with two clusters whose border is a
         rule; ``clus_impurity`` is not used. With 'joint', the base stumps must support several
         targets (e.g. the decision tree, pivot and oblique stumps, not the fair stump).
+    exclude_sensitive_attribute : bool, default=True
+        With fair stumps (FairTreeStumpRegressor, or a Stump with a FairSplitter), whether their
+        sensitive attribute (``sensible_attribute``) is left out of the principal components and of the
+        BIC: otherwise the components, which the stumps predict, also describe the sensitive attribute,
+        and the tree is pushed to split on the features related to it. The stumps still receive it, to
+        measure the fairness of the splits. Without fair stumps it has no effect.
 
     Attributes
     ----------
@@ -531,6 +567,12 @@ class RuleTreeClusterRegressor(RegressorMixin, RuleTreeCluster):
         children, in the space of the components, as a k-means with two clusters whose border is a
         rule; ``clus_impurity`` is not used. With 'joint', the base stumps must support several
         targets (e.g. the decision tree, pivot and oblique stumps, not the fair stump).
+    exclude_sensitive_attribute : bool, default=True
+        With fair stumps (FairTreeStumpRegressor, or a Stump with a FairSplitter), whether their
+        sensitive attribute (``sensible_attribute``) is left out of the principal components and of the
+        BIC: otherwise the components, which the stumps predict, also describe the sensitive attribute,
+        and the tree is pushed to split on the features related to it. The stumps still receive it, to
+        measure the fairness of the splits. Without fair stumps it has no effect.
 
     Attributes
     ----------

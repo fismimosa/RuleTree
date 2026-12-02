@@ -193,3 +193,31 @@ def test_column_correlation_with_sparse_columns():
     dense = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0]})
     sparse = dense.astype(pd.SparseDtype(float, 0.0))
     assert np.allclose(df_correlation(dense, sparse).to_numpy(), 1)
+
+
+@pytest.mark.parametrize("exclude", [True, False])
+def test_sensitive_attribute_of_the_fair_stumps_out_of_the_components(blobs, exclude):
+    from RuleTree.stumps.Stump import Stump
+    from RuleTree.stumps.regression import DecisionTreeStumpRegressor, FairTreeStumpRegressor
+    from RuleTree.stumps.splitters import FairSplitter
+    from RuleTree.stumps.transformers import MatrixTransformer
+
+    X, _ = blobs
+    data = np.column_stack([X, X[:, 0] > 0, X[:, 1] > 0]).astype(float)
+    stumps = [FairTreeStumpRegressor(sensible_attribute=2), Stump(MatrixTransformer(), FairSplitter(sensible_attribute=-1)),
+              DecisionTreeStumpRegressor()]
+    model = RuleTreeCluster(max_depth=2, random_state=0, base_stumps=stumps, exclude_sensitive_attribute=exclude)
+    model.fit(data)
+
+    assert model.get_params()["exclude_sensitive_attribute"] is exclude
+    assert model._sensitive_columns(data.shape[1]) == [2, 3]
+    assert model._clustering_features(data).shape[1] == (2 if exclude else 4)
+
+
+def test_only_sensitive_attributes_left(blobs):
+    from RuleTree.stumps.regression import FairTreeStumpRegressor
+
+    X, _ = blobs
+    model = RuleTreeCluster(max_depth=2, base_stumps=FairTreeStumpRegressor(sensible_attribute=0))
+    with pytest.raises(ValueError, match="sensitive attributes"):
+        model.fit(X[:, :1] > 0)

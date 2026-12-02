@@ -417,9 +417,12 @@ sensitive attribute (column 2) is strongly related to the clusters:
    sensitive = np.where(rng.random(300) < 0.8, groups % 2, 1 - groups % 2)
    data = np.column_stack([points, sensitive]).astype(float)
 
-   for name, stump in [("standard", None),
-                       ("fair", FairTreeStumpRegressor(penalty="balance", sensible_attribute=2))]:
-       clustering = RuleTreeCluster(max_depth=2, random_state=0, base_stumps=stump)
+   fair_stump = FairTreeStumpRegressor(penalty="balance", sensible_attribute=2, penalization_weight=0.6)
+   for name, stump, exclude in [("standard", None, True),
+                                ("fair", fair_stump, True),
+                                ("fair, attribute in the components", fair_stump, False)]:
+       clustering = RuleTreeCluster(max_depth=2, random_state=0, base_stumps=stump,
+                                    exclude_sensitive_attribute=exclude)
        labels = clustering.fit_predict(data)
        print(f"{name}: {len(set(labels.tolist()))} clusters, balance {balance_metric(labels, sensitive):.2f}")
 
@@ -427,9 +430,16 @@ sensitive attribute (column 2) is strongly related to the clusters:
    :caption: Output
 
    standard: 4 clusters, balance 0.00
-   fair: 3 clusters, balance 0.42
+   fair: 4 clusters, balance 0.43
+   fair, attribute in the components: 4 clusters, balance 0.43
 
 The balance is 1 when every cluster has the same proportion of each group as the whole data set.
+With fair stumps, the clustering tree leaves their sensitive attribute out of the principal
+components that the stumps predict, and out of the BIC (``exclude_sensitive_attribute=True``, the
+default), so that the components describe only the other features; the stumps still receive it, to
+measure the fairness of the splits. With ``exclude_sensitive_attribute=False`` it is a feature like
+the others.
+
 The fair stump supports a single target, so it splits one principal component at a time: it is
 used with ``component_split="best"`` (the default), not with ``"joint"``.
 
