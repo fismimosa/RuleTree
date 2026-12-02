@@ -380,10 +380,25 @@ Fair splits
 split under a constraint on a sensitive attribute, a column of the data that the splits never
 use:
 
-- ``penalty="balance"``: the groups of the sensitive attribute should be represented in each
-  child as in the node;
+- ``penalty="balance"`` (the default): the groups of the sensitive attribute should be
+  represented in each child as in the node;
 - ``penalty="mfc"``: the distribution of the groups should be close to ``ideal_distribution``;
 - ``penalty="privacy"``: the children should satisfy k-anonymity, l-diversity and t-closeness.
+
+The gain of a split is the decrease of impurity relative to the impurity of the node, multiplied by
+``1 - penalty * penalization_weight``.
+
+.. note::
+   This differs from the original FairParTree formulation, which applies a sigmoid to the absolute
+   gain. The sigmoid saturates at 1 as soon as the target is not close to 0 in scale: all the
+   candidates get the same gain, the split is chosen by the penalty alone, and the result depends on
+   the units of the target. The relative gain is in [0, 1] and does not depend on them.
+
+The stump passes the data of the node to its splitter, so
+:class:`~RuleTree.stumps.splitters.FairSplitter` also works with other transformers, e.g.
+``Stump(PivotTransformer(...), FairSplitter(...))``: the sensitive attribute is always read from
+the data, but the features built by the transformer (here the distances to the pivots) may depend
+on it.
 
 As a regression stump, it can be used by the clustering trees to find fair clusters. Here the
 sensitive attribute (column 2) is strongly related to the clusters:
@@ -412,7 +427,7 @@ sensitive attribute (column 2) is strongly related to the clusters:
    :caption: Output
 
    standard: 4 clusters, balance 0.00
-   fair: 4 clusters, balance 0.44
+   fair: 3 clusters, balance 0.42
 
 The balance is 1 when every cluster has the same proportion of each group as the whole data set.
 The fair stump supports a single target, so it splits one principal component at a time: it is

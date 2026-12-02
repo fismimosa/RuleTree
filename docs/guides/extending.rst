@@ -410,6 +410,11 @@ keeps the one that reduces the variance most:
        |--- X_2 > 0.012
             output: 224.38
 
+A splitter that also needs the original data of the node, besides the feature matrix of the
+transformer, sets the class attribute ``uses_data = True``: the stump then passes the instances of
+the node to ``fit`` as the keyword argument ``data``. :class:`~RuleTree.stumps.splitters.FairSplitter`
+uses it to read the sensitive attribute whatever the transformer.
+
 
 A stump with its own name and parameters
 ----------------------------------------

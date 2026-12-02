@@ -1,37 +1,39 @@
 """k-anonymity, l-diversity and t-closeness of a partition of the data, used by the fairness metrics."""
 
 import numpy as np
-from scipy.stats import wasserstein_distance
-from sklearn.preprocessing import KBinsDiscretizer
 
 
-def _earth_mover_distance(a:np.ndarray, b_idx:np.ndarray, is_categorical:bool):
-    """Calculate the Earth Mover's Distance between two distributions."""
-    b = a[b_idx]
-    len_a = len(a)
-    len_b = len(b)
-
+def _distribution_distance(values: np.ndarray, subset: np.ndarray, is_categorical: bool) -> float:
+    """
+    Distance in [0, 1] between the distribution of ``values[subset]`` and the one of ``values``: the total
+    variation distance for a categorical attribute, the Earth Mover's Distance between the histograms
+    (uniform bins, ordered and normalized by the number of bins - 1) for a numerical one.
+    """
     if is_categorical:
-        unique_values, a_binned = np.unique(a, return_counts=True)
-        a_binned = a_binned.astype(np.float64)
-        a_binned /= len_a
-        b_binned = np.asarray([np.sum(b == x) for x in unique_values])/len_b
-    else:
-        bins = KBinsDiscretizer(n_bins=max(3, int(len_a**.5)), strategy='uniform', random_state=42)
-        a_binned = np.sum(bins.fit_transform(a.reshape(-1, 1)), axis=0)[0]/len_a
-        b_binned = np.sum(bins.transform(b.reshape(-1, 1)), axis=0)[0]/len_b
+        unique, inverse = np.unique(values.astype(str), return_inverse=True)
+        p = np.bincount(inverse, minlength=len(unique)) / len(values)
+        q = np.bincount(inverse[subset], minlength=len(unique)) / np.count_nonzero(subset)
+        return float(np.abs(p - q).sum() / 2)
 
-    bin_list = np.arange(0, a_binned.shape[0], 1)
-    d=wasserstein_distance(bin_list, bin_list, a_binned, b_binned)# / (len_a-1)
-    return d
+    values = values.astype(float)
+    low, high = np.nanmin(values), np.nanmax(values)
+    if low == high:
+        return 0.0
+    n_bins = max(3, int(len(values) ** .5))
+    edges = np.linspace(low, high, n_bins + 1)
+    p = np.histogram(values, edges)[0] / len(values)
+    q = np.histogram(values[subset], edges)[0] / np.count_nonzero(subset)
+    # EMD between two histograms on ordered, equally spaced bins: sum of the differences of the CDFs
+    return float(np.abs(np.cumsum(p - q)).sum() / (n_bins - 1))
+
 
 def compute_k_anonimity(X, X_bool, sensible_attribute):
     """
-    Compute k-anonymity values for left and right partitions of data.
-    
-    K-anonymity ensures that each group contains at least k individuals with the same 
-    sensitive attribute value, making it difficult to identify a specific individual.
-    
+    Compute the k-anonymity of the left and right partitions of the data.
+
+    Here k is the minimum number of instances with the same value of the sensitive attribute in a
+    partition: each value present in the partition is shared by at least k instances.
+
     Parameters
     ----------
     X : np.ndarray
@@ -40,7 +42,7 @@ def compute_k_anonimity(X, X_bool, sensible_attribute):
         Boolean array indicating the split (True for left partition, False for right)
     sensible_attribute : int
         Index of the sensitive attribute column
-        
+
     Returns
     -------
     tuple
@@ -52,13 +54,14 @@ def compute_k_anonimity(X, X_bool, sensible_attribute):
 
     return k_left, k_right
 
+
 def compute_l_diversity(X, X_bool, sensible_attribute):
     """
-    Compute l-diversity values for left and right partitions of data.
-    
-    L-diversity ensures that sensitive attribute values are well-represented in each group,
-    making it difficult to infer an individual's sensitive attribute.
-    
+    Compute the l-diversity of the left and right partitions of the data.
+
+    Here l is the number of distinct values of the sensitive attribute in a partition (distinct
+    l-diversity): the higher, the harder it is to infer the sensitive attribute of an individual.
+
     Parameters
     ----------
     X : np.ndarray
@@ -67,38 +70,28 @@ def compute_l_diversity(X, X_bool, sensible_attribute):
         Boolean array indicating the split (True for left partition, False for right)
     sensible_attribute : int
         Index of the sensitive attribute column
-        
+
     Returns
     -------
     tuple
         (l_left, l_right) representing the l-diversity values for both partitions
     """
     X_bool = X_bool.copy().reshape(-1)
-    l_left = len(np.unique(X[X_bool, sensible_attribute])) - 1
-    l_right = len(np.unique(X[~X_bool, sensible_attribute])) - 1
+    l_left = len(np.unique(X[X_bool, sensible_attribute]))
+    l_right = len(np.unique(X[~X_bool, sensible_attribute]))
 
     return l_left, l_right
 
-def _compute_t_closeness(X, sensible_attribute, categorical):
-    """Compute t-closeness for a given dataset partition."""
-    t = np.inf
-    for prot_attr_value in np.unique(X[:, sensible_attribute]):
-        for feat_idx in range(X.shape[1]):
-            if feat_idx == sensible_attribute:
-                continue
-
-            t_curr = _earth_mover_distance(X[:, feat_idx],
-                                           X[:, sensible_attribute] == prot_attr_value,
-                                           feat_idx in categorical)
-            if t_curr < t:
-                t = t_curr
-
-    return t
 
 def compute_t_closeness(X, X_bool, sensible_attribute, categorical):
     """
-    Compute t-closeness values for left and right partitions of data.
-    
+    Compute the t-closeness of the left and right partitions of the data.
+
+    Here t is the distance, in [0, 1], between the distribution of the sensitive attribute in a
+    partition and in the whole of X: the total variation distance if the attribute is categorical,
+    otherwise the Earth Mover's Distance between histograms with ``max(3, sqrt(n_samples))`` uniform
+    bins, normalized by the number of bins - 1.
+
     Parameters
     ----------
     X : np.ndarray
@@ -108,16 +101,27 @@ def compute_t_closeness(X, X_bool, sensible_attribute, categorical):
     sensible_attribute : int
         Index of the sensitive attribute column
     categorical : list or set
-        Indices of categorical features
-        
+        Indices of the categorical columns of X; a sensitive attribute that is not numerical is
+        always treated as categorical.
+
     Returns
     -------
     tuple
         (t_left, t_right) representing the t-closeness values for both partitions
     """
-    X_bool = X_bool.copy().reshape(-1)
+    X_bool = np.asarray(X_bool, dtype=bool).reshape(-1)
+    values = np.asarray(X)[:, sensible_attribute]
+    is_categorical = (sensible_attribute % X.shape[1] in {c % X.shape[1] for c in categorical}
+                      or not _is_numeric(values))
 
-    t_left = _compute_t_closeness(X[X_bool], sensible_attribute, categorical)
-    t_right = _compute_t_closeness(X[~X_bool], sensible_attribute, categorical)
+    return (_distribution_distance(values, X_bool, is_categorical),
+            _distribution_distance(values, ~X_bool, is_categorical))
 
-    return t_left, t_right
+
+def _is_numeric(values: np.ndarray) -> bool:
+    """Whether all the values can be converted to float."""
+    try:
+        values.astype(float)
+    except (TypeError, ValueError):
+        return False
+    return True

@@ -4,6 +4,7 @@ import warnings
 import numpy as np
 import pytest
 import sklearn
+from sklearn.datasets import load_diabetes
 
 from RuleTree.exceptions import NoSplitFoundWarning
 from RuleTree.stumps.splitters import ClassificationSplitter, FairSplitter, RegressionSplitter, XGBoostSplitter
@@ -104,6 +105,83 @@ def test_fair_split_never_uses_the_sensitive_attribute(sensible_attribute):
     splitter.fit(X_fair, y, [0, 1, 2], [], context=None, node_id=None, cache=None)
 
     assert splitter.feature_ != 2
+
+
+def _fair_data(n=200, seed=0):
+    rng = np.random.default_rng(seed)
+    X_fair = np.column_stack([rng.normal(size=n), rng.normal(size=n), rng.integers(0, 2, size=n)]).astype(float)
+    y = X_fair[:, 0] * 3 + X_fair[:, 1] + rng.normal(scale=0.1, size=n)
+    return X_fair, y
+
+
+def _fit_fair(splitter, X_fair, y, **kwargs):
+    return splitter.fit(X_fair, y, [0, 1, 2], [], context=None, node_id=None, cache=None, **kwargs)
+
+
+def test_fair_split_default_penalty_is_balance():
+    X_fair, y = _fair_data()
+    assert FairSplitter().penalty == "balance"
+    assert _fit_fair(FairSplitter(), X_fair, y).feature_ == 0
+
+
+@pytest.mark.parametrize("penalty", [None, "bogus"])
+def test_fair_split_invalid_penalty(penalty):
+    X_fair, y = _fair_data()
+    with pytest.raises(ValueError, match="penalty must be one of"):
+        _fit_fair(FairSplitter(penalty=penalty), X_fair, y)
+
+
+def test_fair_split_mfc_requires_ideal_distribution():
+    X_fair, y = _fair_data()
+    with pytest.raises(ValueError, match="requires ideal_distribution"):
+        _fit_fair(FairSplitter(penalty="mfc"), X_fair, y)
+    with pytest.raises(ValueError, match="no fraction"):
+        _fit_fair(FairSplitter(penalty="mfc", ideal_distribution={0: 1.0}), X_fair, y)
+    assert _fit_fair(FairSplitter(penalty="mfc", ideal_distribution={0: .5, 1: .5}), X_fair, y).feature_ == 0
+
+
+def test_fair_split_does_not_depend_on_the_scale_of_the_target():
+    X_fair, y = _fair_data()
+    splits = {(s.feature_, s.threshold_) for s in (_fit_fair(FairSplitter(), X_fair, y * scale)
+                                                   for scale in (1e-3, 1, 1e3))}
+    assert len(splits) == 1
+
+
+def test_fair_split_without_penalty_is_the_regression_split():
+    X, y = load_diabetes(return_X_y=True)
+    X_fair = np.column_stack([X, X[:, 1] > 0]).astype(float)
+    numerical = list(range(X_fair.shape[1]))
+    fair = FairSplitter(penalization_weight=0).fit(X_fair, y, numerical, [], context=None, node_id=None, cache=None)
+    plain = RegressionSplitter().fit(X, y, numerical[:-1], [], context=None, node_id=None, cache=None)
+    assert (fair.feature_, round(fair.threshold_, 6)) == (plain.feature_, round(plain.threshold_, 6))
+
+
+def test_fair_split_privacy_with_a_binary_attribute():
+    """With the defaults (l_diversity=2), a binary attribute allows the splits whose children have both values."""
+    X_fair, y = _fair_data()
+    splitter = _fit_fair(FairSplitter(penalty="privacy"), X_fair, y)
+    left = splitter.apply(X_fair) == 1
+    assert len(np.unique(X_fair[left, 2])) == len(np.unique(X_fair[~left, 2])) == 2
+
+
+def test_t_closeness_of_a_skewed_split():
+    from RuleTree.utils.privacy_utils import compute_t_closeness
+
+    protected = np.array([0] * 50 + [1] * 50)[:, None]
+    assert compute_t_closeness(protected, np.arange(100) < 40, 0, [0]) == (0.5, pytest.approx(1 / 3))
+    assert compute_t_closeness(protected, np.arange(100) % 2 == 0, 0, []) == (0.0, 0.0)
+
+
+def test_fair_split_reads_the_sensitive_attribute_from_the_data():
+    """With data, the attribute comes from it and only the columns equal to it are excluded."""
+    X_fair, y = _fair_data()
+    transformed = X_fair[:, :2]  # e.g. the matrix of a transformer, without the sensitive attribute
+    splitter = FairSplitter(sensible_attribute=2).fit(transformed, y, [0, 1], [], context=None, node_id=None,
+                                                     cache=None, data=X_fair)
+    assert splitter.feature_ == 0
+    with pytest.raises(ValueError, match="tabular data"):
+        FairSplitter().fit(transformed, y, [0, 1], [], context=None, node_id=None, cache=None,
+                           data=np.zeros((len(y), 2, 3)))
 
 
 def test_update_statistics():

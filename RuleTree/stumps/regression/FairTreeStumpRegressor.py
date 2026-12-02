@@ -18,35 +18,48 @@ class FairTreeStumpRegressor(DecisionTreeStumpRegressor):
     l-diversity, t-closeness). It is a :class:`~RuleTree.stumps.Stump.Stump` made of a
     MatrixTransformer and a FairSplitter; it supports only tabular data.
 
+    The gain of a split is the decrease of impurity relative to the impurity of the node, multiplied
+    by ``1 - penalty * penalization_weight``.
+
+    .. note::
+       FairParTree, the method this stump comes from, uses the sigmoid of the absolute gain instead of
+       the relative gain: see FairSplitter for why it differs.
+
     Parameters
     ----------
-    penalty : {'balance', 'mfc', 'privacy'}, default=None
+    penalty : {'balance', 'mfc', 'privacy'}, default='balance'
         Fairness criterion, which penalizes the gain of the splits:
 
         - 'balance': the children should have the same distribution of the sensitive attribute
-          (statistical parity);
+          (statistical parity); the penalty is 1 - balance_metric of the children;
         - 'mfc': maximum fairness cost with respect to ``ideal_distribution``;
         - 'privacy': the children must satisfy k-anonymity, l-diversity and t-closeness on the
           sensitive attribute (with ``strict=True``, the splits that violate them are discarded).
     sensible_attribute : int, default=-1
-        Column of the data with the sensitive attribute. It is never used by the splits.
+        Column of the data with the sensitive attribute (negative indices count from the end, so -1 is
+        the last column). It is never used by the splits.
     penalization_weight : float, default=0.3
-        Weight of the penalty: the gain of a split is ``sigmoid(gain) * (1 - penalty * weight)``.
+        Weight of the penalty: 0 ignores the fairness criterion, 1 can bring the gain of the most unfair
+        splits to 0.
     ideal_distribution : dict, default=None
-        Value of the sensitive attribute -> ideal fraction, required by penalty='mfc'.
+        Value of the sensitive attribute -> ideal fraction. Required by penalty='mfc', where it must
+        contain every value of the attribute; ignored by the other penalties, so None is allowed only
+        with them.
     k_anonymity : int or float, default=2
-        Minimum number of instances in each child (penalty='privacy').
+        Minimum number of instances of each value of the sensitive attribute in each child (a fraction
+        of the instances of the child if float, also 2.0); penalty='privacy' only.
     l_diversity : int or float, default=2
-        Minimum number of distinct values of the sensitive attribute in each child
-        (penalty='privacy').
+        Minimum number of distinct values of the sensitive attribute in each child; penalty='privacy'
+        only.
     t_closeness : float, default=0.2
-        Maximum distance between the distribution of the sensitive attribute in a child and in the
-        node (penalty='privacy').
+        Maximum distance, in [0, 1], between the distribution of the sensitive attribute in a child and
+        in the node (total variation distance if the attribute is categorical, normalized Earth Mover's
+        Distance between histograms otherwise); penalty='privacy' only.
     strict : bool, default=True
         Whether the privacy constraints discard the splits that violate them, instead of only
-        penalizing them.
+        penalizing them (penalty='privacy' only).
     use_t : bool, default=True
-        Whether t-closeness is part of the privacy constraints.
+        Whether t-closeness is part of the privacy constraints (penalty='privacy' only).
     criterion : {'squared_error', 'poisson'}, default='squared_error'
         Impurity measure (see FlatMatrixRegressionSplitter).
 
@@ -77,14 +90,14 @@ class FairTreeStumpRegressor(DecisionTreeStumpRegressor):
     >>> stump = FairTreeStumpRegressor(penalty="balance", sensible_attribute=-1)
     >>> stump = stump.fit(X, y, context=None, node_id=None, cache=None)
     >>> stump.get_rule()["textual_rule"]
-    'X_4 <= -0.03'
+    'X_2 <= 0.009'
     """
 
     # sensible_attribute is a column of the tabular data
     supported_data_types = (DATA_TYPE_TABULAR,)
 
     def __init__(self,
-                 penalty: str = None,
+                 penalty: str = "balance",
                  sensible_attribute: int = -1,
                  penalization_weight: float = 0.3,
                  ideal_distribution: dict = None,

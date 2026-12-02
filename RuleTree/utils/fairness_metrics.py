@@ -96,18 +96,22 @@ def privacy_metric(X, X_bool, sensible_attribute, k_anonymity, l_diversity, t_cl
         The dataset features
     X_bool : array-like
         Boolean array indicating the split (True/False for each instance)
-    sensible_attribute : int or list
-        Index or indices of the sensitive attribute(s) in X
+    sensible_attribute : int
+        Index of the sensitive attribute in X
     k_anonymity : int or float
-        Minimum required k-anonymity level. If float, interpreted as a proportion
+        Minimum number of instances of each value of the sensitive attribute in each partition. If
+        float (also 2.0), a fraction of the instances of the partition.
     l_diversity : int
-        Minimum required l-diversity level
+        Minimum number of distinct values of the sensitive attribute in each partition
     t_closeness : float
-        Maximum allowed t-closeness value
+        Maximum distance, in [0, 1], between the distribution of the sensitive attribute in a
+        partition and in X (see compute_t_closeness)
     strict : bool
-        If True, enforces all privacy constraints strictly
-    categorical : bool
-        Whether the sensitive attribute is categorical
+        If True, a split that violates a constraint is not valid; if False, it is valid and the
+        achieved values are returned anyway.
+    categorical : list of int
+        Indices of the categorical columns of X, used to decide how t-closeness compares the
+        distributions.
     use_t : bool
         Whether to compute and use t-closeness in the evaluation
 
@@ -143,9 +147,6 @@ def privacy_metric(X, X_bool, sensible_attribute, k_anonymity, l_diversity, t_cl
 
     if strict and t > t_closeness:
         return False, k, l, t
-
-    k = min(k_left, k_right)
-    l = min(l_left, l_right)
 
     return True, k, l, t
 

@@ -22,6 +22,11 @@ class RuleTreeBaseSplitter(BaseEstimator, ABC):
     ----------
     task : str
         Kind of target: MODEL_TYPE_CLF (classification) or MODEL_TYPE_REG (regression). Class attribute.
+    uses_data : bool
+        Whether the splitter also needs the data of the node, besides the feature matrix of the
+        transformer: if True, the stump passes it to :meth:`fit` as the keyword argument ``data`` (the
+        instances of the node, of the data type of the stump). Class attribute, False by default; e.g.
+        FairSplitter reads the sensitive attribute from it.
     feature_ : int
         Column of the matrix used by the split.
     threshold_ : float or object
@@ -61,6 +66,9 @@ class RuleTreeBaseSplitter(BaseEstimator, ABC):
 
     # MODEL_TYPE_CLF or MODEL_TYPE_REG: the kind of target the splitter works with
     task = None
+
+    # whether fit also receives the data of the node, as the keyword argument data
+    uses_data = False
 
     # fitted attributes saved by get_state
     _state = ("feature_", "threshold_", "is_categorical_", "gain_", "impurity_")

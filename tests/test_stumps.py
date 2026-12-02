@@ -173,11 +173,11 @@ def test_serialization_keeps_parameters(stump):
 
 @pytest.mark.slow
 def test_composed_stump(diabetes):
-    """Any transformer with any splitter: here pivots with a fairness constraint."""
+    """Any transformer with any splitter: here pivots with a fairness constraint on the last column of the data."""
     X, y = diabetes
     X = np.column_stack([X, X[:, 1] > 0])
     stump = Stump(PivotTransformer(MODEL_TYPE_REG, tree_params={"random_state": 0}),
-                  FairSplitter(penalty="balance", sensible_attribute=0))
+                  FairSplitter(penalty="balance", sensible_attribute=-1))
     assert stump.task == MODEL_TYPE_REG
     assert stump.supported_data_types == (DATA_TYPE_TABULAR, DATA_TYPE_TS, DATA_TYPE_IMAGE)  # the ones of the pivots
 
