@@ -4,6 +4,7 @@ with clusters found without looking at the target.
 """
 
 import heapq
+import warnings
 from typing import Union, Optional
 
 import numpy as np
@@ -171,8 +172,9 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         # CHECK BIC DECREASE
         X = data[DATA_TYPE_TABULAR]
         X = self._clustering_features(X)
-        bic_parent = bic(X[idx], [0] * len(idx))
-        bic_children = bic(X[idx], (np.array(labels) - 1).tolist())
+        weights = None if self._sample_weight is None else self._node_weights(idx)
+        bic_parent = bic(X[idx], [0] * len(idx), weights)
+        bic_children = bic(X[idx], (np.array(labels) - 1).tolist(), weights)
 
         return bic_parent < bic_children - self.bic_eps * np.abs(bic_parent)
 
@@ -256,8 +258,9 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
             Not used by the split (the stumps predict the components).
         idx : numpy.ndarray
             Indices of the instances in the node.
-        sample_weight : None
-            Not used, present for API consistency.
+        sample_weight : numpy.ndarray, default=None
+            Sample weights of the whole data set, used by the principal components (numerical data only:
+            MCA and FAMD do not support them, with a warning), by the stumps and by the scores of the splits.
         node_id : str, default=None
             Identifier of the node, passed to the stumps.
 
@@ -286,7 +289,16 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         else:  # mixed
             principal_transform = light_famd.FAMD(n_components=n_components_split, random_state=self.random_state)
 
-        y_pca = principal_transform.fit_transform(X[idx])
+        weights = None if sample_weight is None else np.asarray(sample_weight, dtype=float)[idx]
+        if weights is None:
+            y_pca = principal_transform.fit_transform(X[idx])
+        elif len(categorical) == 0:
+            y_pca = _weighted_pca(X[idx].astype(float), weights, n_components_split, self.random_state)
+        else:
+            warnings.warn("The principal components of categorical or mixed data (MCA, FAMD) do not support "
+                          "sample_weight: they are computed without the weights (the stumps and the BIC use them)",
+                          UserWarning)
+            y_pca = principal_transform.fit_transform(X[idx])
         n_components_split = y_pca.shape[1]
         y_pca_all = np.zeros((X.shape[0], y_pca.shape[1]))
         y_pca_all[idx] = y_pca
@@ -294,7 +306,7 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
         if self.component_split == 'joint':  # one stump for all the components, as targets
             clf, data_type = self._get_random_split()
             clf.fit(data, y_pca_all if n_components_split > 1 else y_pca_all[:, 0], idx=idx, data_type=data_type,
-                    context=self, node_id=node_id, cache=self._stump_cache())
+                    sample_weight=sample_weight, context=self, node_id=node_id, cache=self._stump_cache())
             return clf
 
         best_clf = None
@@ -303,7 +315,7 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
             clf, data_type = self._get_random_split()
 
             try:
-                clf.fit(data, y_pca_all[:, i], idx=idx, data_type=data_type,
+                clf.fit(data, y_pca_all[:, i], idx=idx, data_type=data_type, sample_weight=sample_weight,
                         context=self, node_id=node_id, cache=self._stump_cache())
             except NoSplitFoundWarning:
                 continue
@@ -313,11 +325,13 @@ class RuleTreeCluster(ClusterMixin, RuleTree):
                 # fraction of the variance of the i-th component explained by the split
                 component = y_pca[:, i]
                 component_pred = np.zeros_like(component)
+                node_weights = np.ones(len(idx)) if weights is None else weights
                 for label in np.unique(labels):
-                    component_pred[labels == label] = component[labels == label].mean()
-                score = -1 * r2_score(component, component_pred)
+                    component_pred[labels == label] = np.average(component[labels == label],
+                                                                 weights=node_weights[labels == label])
+                score = -1 * r2_score(component, component_pred, sample_weight=weights)
             else:
-                score = bic(X[idx], (labels - 1).tolist())
+                score = bic(X[idx], (labels - 1).tolist(), weights)
 
             if score < best_score:
                 best_score = score
@@ -624,3 +638,18 @@ class RuleTreeClusterRegressor(RegressorMixin, RuleTreeCluster):
     def _update_node_statistics(self, node, data, y, idx):
         """Statistics of regression, as in RuleTreeRegressor."""
         RuleTreeRegressor._update_node_statistics(self, node, data, y, idx)
+
+
+def _weighted_pca(X, weights, n_components, random_state):
+    """
+    Principal components of numerical data with sample weights, as light_famd.PCA (standardized features):
+    the weighted mean and standard deviation, then the SVD of the rows multiplied by sqrt(weight), i.e. of the
+    weighted covariance. With integer weights it is the PCA of the rows repeated as many times as their weight.
+    """
+    mean = np.average(X, axis=0, weights=weights)
+    std = np.sqrt(np.average((X - mean) ** 2, axis=0, weights=weights))
+    standardized = (X - mean) / np.where(std == 0, 1, std)
+    pca = light_famd.PCA(n_components=n_components, rescale_with_mean=False, rescale_with_std=False,
+                         random_state=random_state)
+    pca.fit(standardized * np.sqrt(weights / weights.mean())[:, None])
+    return pca.transform(standardized)

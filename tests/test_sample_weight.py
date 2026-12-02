@@ -116,3 +116,35 @@ def test_xgboost_tree(diabetes):
     assert_same_nodes(weighted, reference)
     assert np.allclose(weighted.predict(X), reference.predict(X))
     assert np.isclose(weighted.root.stump.splitter_.gain, reference.root.stump.splitter_.gain)
+
+
+def test_weighted_bic():
+    from RuleTree.utils.bic_estimator import bic
+
+    X = RNG.normal(size=(150, 2))
+    labels = (X[:, 0] > 0).astype(int)
+    X_repeated, labels_repeated = repeated(X, labels)
+    assert np.isclose(bic(X, labels, WEIGHTS), bic(X_repeated, labels_repeated))
+
+
+@pytest.mark.parametrize("clus_impurity", ["r2", "bic"])
+def test_cluster(blobs, clus_impurity):
+    """Weighted principal components, stumps and scores: the same clusters as the repeated instances."""
+    from RuleTree import RuleTreeCluster
+
+    X, _ = blobs
+    X = X[:150]
+    weighted = RuleTreeCluster(max_depth=3, random_state=0, clus_impurity=clus_impurity)
+    reference = RuleTreeCluster(max_depth=3, random_state=0, clus_impurity=clus_impurity)
+    labels = weighted.fit(X, sample_weight=WEIGHTS).predict(X)
+    labels_reference = reference.fit(*repeated(X)).predict(X)
+    assert len(np.unique(labels)) > 1
+    assert np.array_equal(labels, labels_reference)
+
+
+def test_cluster_categorical_data_warns(iris_mixed):
+    from RuleTree import RuleTreeCluster
+
+    X, _ = iris_mixed
+    with pytest.warns(UserWarning, match="MCA, FAMD"):
+        RuleTreeCluster(max_depth=2, random_state=0).fit(X, sample_weight=WEIGHTS)

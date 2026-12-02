@@ -190,7 +190,7 @@ def score_samples(X, means, precisions_chol, weights):
     )
 
 
-def score(X, n_components, labels):
+def score(X, n_components, labels, sample_weight=None):
     """Compute the per-sample average log-likelihood of the given data X.
 
     Parameters
@@ -198,24 +198,26 @@ def score(X, n_components, labels):
     X : array-like of shape (n_samples, n_dimensions)
         List of n_features-dimensional data points. Each row
         corresponds to a single data point.
+    n_components : int
+        Number of clusters.
+    labels : array-like of shape (n_samples,)
+        Cluster of each sample, in 0, ..., n_components - 1.
+    sample_weight : array-like of shape (n_samples,), default=None
+        Weights of the samples (an integer weight counts as the sample repeated); if None, all 1.
 
     Returns
     -------
     log_likelihood : float
         Log-likelihood of `X` under the Gaussian mixture model.
     """
-
     n_samples = X.shape[0]
-
+    sample_weight = np.ones(n_samples) if sample_weight is None else np.asarray(sample_weight, dtype=float)
     resp = np.zeros((n_samples, n_components))
-    resp[np.arange(n_samples), labels] = 1
-
+    resp[np.arange(n_samples), labels] = sample_weight
     weights, means, covariances = estimate_parameters(X, resp)
-    weights /= n_samples
-
+    weights /= sample_weight.sum()
     precisions_chol = compute_precision_cholesky(covariances)
-
-    return score_samples(X, means, precisions_chol, weights).mean()
+    return np.average(score_samples(X, means, precisions_chol, weights), weights=sample_weight)
 
 
 def get_n_parameters(X, n_components):
@@ -241,7 +243,7 @@ def get_n_parameters(X, n_components):
     return n_parameters
 
 
-def bic(X, labels):
+def bic(X, labels, sample_weight=None):
     """Bayesian information criterion for the current model on the input X.
     You can refer to this :ref:`mathematical section <aic_bic>` for more
     details regarding the formulation of the BIC used.
@@ -252,6 +254,9 @@ def bic(X, labels):
         The input samples; the columns with strings are turned into ordinal codes.
     labels : array-like of shape (n_samples,)
         Cluster of each sample, any hashable values (they are mapped to 0, ..., k - 1).
+    sample_weight : array-like of shape (n_samples,), default=None
+        Weights of the samples, in the Gaussian components and in the likelihood: an integer weight counts
+        as the sample repeated that many times. If None, every sample has weight 1.
 
     Returns
     -------
@@ -268,9 +273,9 @@ def bic(X, labels):
             X[column] = np.where(codes == -1, codes.max() + 1, codes)
         X = X.to_numpy(dtype=float)
 
-    n_records = X.shape[0]
+    n_records = X.shape[0] if sample_weight is None else float(np.sum(sample_weight))
     n_components = len(np.unique(labels))
-    bic_score = score(X, n_components, labels)
+    bic_score = score(X, n_components, labels, sample_weight)
     n_free_params = get_n_parameters(X, n_components)
     bic_val = -2 * bic_score * n_records + n_free_params * np.log(n_records)
     return bic_val
