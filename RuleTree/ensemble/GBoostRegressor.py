@@ -7,7 +7,8 @@ from sklearn.base import RegressorMixin
 from RuleTree import RuleTreeRegressor
 from RuleTree.tree.RuleTreeRegressor import check_target
 from RuleTree.base.RuleTreeBase import RuleTreeBase
-from RuleTree.ensemble._boosting import EarlyStopping, seeded_copy, validation_split
+from RuleTree.ensemble._boosting import EarlyStopping, check_loss, seeded_copy, validation_split
+from RuleTree.tree.RuleTreeXGBoostRegressor import EmptyXGBTreeException
 
 
 class GBoostRegressor(RegressorMixin, RuleTreeBase):
@@ -19,21 +20,22 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
 
     Parameters
     ----------
-    base_estimator : RuleTreeRegressor, default=RuleTreeRegressor(max_depth=3)
-        Estimator fitted at each iteration.
+    base_estimator : RuleTreeRegressor, default=None
+        Estimator fitted at each iteration. If None, RuleTreeRegressor(max_depth=3), built at fit time.
     n_estimators : int, default=100
         Maximum number of estimators.
     learning_rate : float, default=0.1
         Shrinkage of the contribution of each estimator.
     loss : 'squared_loss' or callable, default='squared_loss'
-        Checked but not used: the loss is always the squared loss.
+        Checked at fit time (any other string raises ValueError) but not used: the loss is always the
+        squared loss.
     patience : int, default=5
         Number of iterations without improvement before stopping.
     val_size : float, default=0.15
         Fraction of the training set used for validation.
-    random_state : int, default=42
+    random_state : int or None, default=42
         Seed of the split between training and validation, and of the trees whose base estimator has no
-        random_state (each tree gets a different seed drawn from it).
+        random_state (each tree gets a different seed drawn from it). If None, they change at every fit.
 
     Attributes
     ----------
@@ -58,15 +60,13 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
     >>> len(model.estimators_), round(model.score(X, y), 3)
     (20, 0.531)
     """
-    def __init__(self, base_estimator=RuleTreeRegressor(max_depth=3),
+    def __init__(self, base_estimator=None,
                  n_estimators=100, learning_rate=.1, loss='squared_loss', patience=5, val_size=.15,
                  random_state=42):
         """Initialize the GBoostRegressor; see the class documentation for the parameters."""
         self.base_estimator = base_estimator
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
-        if loss != 'squared_loss' and type(loss) is str:
-            raise ValueError('loss must be squared_loss or callable')
         self.loss = loss
         self.patience = patience
         self.random_state = random_state
@@ -77,8 +77,8 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
         return np.mean(y, axis=0)
 
     def _get_base_estimator(self):
-        """Estimator copied at each iteration."""
-        return self.base_estimator
+        """Estimator copied at each iteration: base_estimator, or the default RuleTreeRegressor."""
+        return RuleTreeRegressor(max_depth=3) if self.base_estimator is None else self.base_estimator
 
     def fit(self, X: np.ndarray, y: np.ndarray):
         """
@@ -95,6 +95,7 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
         -------
         self : GBoostRegressor
         """
+        check_loss(self.loss)
         y = check_target(y)
         X_train, X_val, y_train, y_val = validation_split(X, y, self.val_size, self.random_state)
 
@@ -108,7 +109,10 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
         stopping = EarlyStopping(self.patience)
         for _ in range(self.n_estimators):
             est = seeded_copy(base_estimator, rng)
-            est.fit(X_train, residuals)
+            try:
+                est.fit(X_train, residuals)
+            except EmptyXGBTreeException:  # no split improves the residuals (e.g. gamma too high): stop
+                break
 
             res_delta = self.learning_rate * est.predict(X_train)
             res_delta_val = self.learning_rate * est.predict(X_val)

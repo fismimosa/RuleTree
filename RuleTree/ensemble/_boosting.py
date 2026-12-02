@@ -2,6 +2,7 @@
 early stopping."""
 
 import copy
+import os
 
 import numpy as np
 
@@ -115,3 +116,18 @@ class EarlyStopping:
         self.wait = 0 if improved else self.wait + 1
         self.previous = error
         return self.wait >= self.patience
+
+
+def check_loss(loss):
+    """Raise ValueError if loss is neither 'squared_loss' nor a callable."""
+    if not (loss == 'squared_loss' or callable(loss)):
+        raise ValueError(f"loss must be 'squared_loss' or a callable, got {loss!r}")
+
+
+def resolve_n_jobs(n_jobs) -> int:
+    """Number of processes: None or -1 for all the CPUs (1 if their number is unknown), otherwise n_jobs."""
+    if n_jobs is None or n_jobs == -1:
+        return os.cpu_count() or 1
+    if n_jobs < 1:
+        raise ValueError(f"n_jobs must be a positive int, -1 or None, got {n_jobs!r}")
+    return int(n_jobs)

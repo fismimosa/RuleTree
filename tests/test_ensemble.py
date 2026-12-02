@@ -3,6 +3,7 @@ import warnings
 import numpy as np
 import pytest
 
+from sklearn.datasets import load_breast_cancer
 from sklearn.metrics import r2_score
 
 from RuleTree import RuleTreeRegressor
@@ -105,3 +106,35 @@ def test_gboost_classifier_any_labels_in_the_current_process(iris, monkeypatch):
                              n_jobs=1, random_state=0).fit(X, labels)
 
     assert np.mean(model.predict(X) == labels) > 0.9
+
+
+@pytest.mark.parametrize("cls", [GBoostRegressor, GBoostClassifier, EBMRegressor])
+def test_default_base_estimator_is_not_shared(cls):
+    """The default base estimator is built at fit time: set_params on one model does not change the others."""
+    model = cls()
+    assert model.get_params()["base_estimator"] is None
+    model.set_params(base_estimator=RuleTreeRegressor(max_depth=1))
+    assert cls().get_params()["base_estimator"] is None
+
+
+@pytest.mark.parametrize("cls", [GBoostRegressor, GBoostClassifier])
+def test_invalid_loss_is_checked_at_fit(cls):
+    X, y = load_breast_cancer(return_X_y=True)
+    model = cls(n_estimators=1).set_params(loss="absolute")
+    with pytest.raises(ValueError, match="loss"):
+        model.fit(X, y)
+
+
+@pytest.mark.parametrize("n_jobs", [None, -1])
+def test_gboost_classifier_n_jobs_all_cpus(n_jobs):
+    from RuleTree.ensemble._boosting import resolve_n_jobs
+
+    assert resolve_n_jobs(n_jobs) >= 1
+    with pytest.raises(ValueError, match="n_jobs"):
+        resolve_n_jobs(0)
+
+
+def test_xgboost_regressor_stops_when_no_split_is_found():
+    X = np.random.default_rng(0).normal(size=(50, 3))
+    model = XGBoostRegressor(n_estimators=5).fit(X, np.ones(50))
+    assert np.allclose(model.predict(X), model.predict(X)[0])

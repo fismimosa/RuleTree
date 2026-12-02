@@ -25,8 +25,9 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
     ----------
     n_iterations : int, default=100
         Maximum number of iterations.
-    base_estimator : RuleTreeRegressor, default=RuleTreeRegressor(max_depth=6, random_state=42)
-        Estimator fitted on each feature and pair of features.
+    base_estimator : RuleTreeRegressor, default=None
+        Estimator fitted on each feature and pair of features. If None,
+        RuleTreeRegressor(max_depth=6, random_state=42), built at fit time.
     learning_rate : float, default=0.04
         Shrinkage of the contribution of each estimator.
     val_size : float, default=0.15
@@ -35,9 +36,9 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
         Number of iterations without improvement before stopping.
     n_jobs : int, default=1
         Not used.
-    random_state : int, default=42
+    random_state : int or None, default=42
         Seed of the split between training and validation, and of the trees whose base estimator has no
-        random_state (each tree gets a different seed drawn from it).
+        random_state (each tree gets a different seed drawn from it). If None, they change at every fit.
 
     Attributes
     ----------
@@ -63,7 +64,7 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
     >>> len(model.estimators_[(0, 1)])  # trees on the pair of features 0 and 1
     5
     """
-    def __init__(self, n_iterations=100, base_estimator=RuleTreeRegressor(max_depth=6, random_state=42),
+    def __init__(self, n_iterations=100, base_estimator=None,
                  learning_rate=0.04, val_size=.15, patience=5, n_jobs=1, random_state=42):
         """Initialize the EBMRegressor; see the class documentation for the parameters."""
         self.n_iterations = n_iterations
@@ -103,11 +104,13 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
         pairs = list(combinations(range(X.shape[1]), 2))
         self.estimators_ = {idx: [] for idx in list(range(X.shape[1])) + pairs}
 
+        base_estimator = (RuleTreeRegressor(max_depth=6, random_state=42) if self.base_estimator is None
+                          else self.base_estimator)
         rng = np.random.RandomState(self.random_state)
         stopping = EarlyStopping(self.patience)
         for _ in range(self.n_iterations):
             for feature_idx in self.estimators_.keys():
-                est = seeded_copy(self.base_estimator, rng)
+                est = seeded_copy(base_estimator, rng)
                 est.fit(X_train[:, feature_idx].reshape(X_train.shape[0], -1), residuals)
 
                 res_delta = self.learning_rate * est.predict(X_train[:, feature_idx].reshape(X_train.shape[0], -1))

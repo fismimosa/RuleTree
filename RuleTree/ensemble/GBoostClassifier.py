@@ -1,7 +1,6 @@
 """GBoostClassifier: gradient boosting of RuleTrees for classification."""
 
 from concurrent.futures import ProcessPoolExecutor
-from os import cpu_count
 
 import numpy as np
 from scipy.special import expit
@@ -11,7 +10,7 @@ from sklearn.model_selection import train_test_split
 
 from RuleTree import RuleTreeRegressor
 from RuleTree.base.RuleTreeBase import RuleTreeBase
-from RuleTree.ensemble._boosting import EarlyStopping, seeded_copy
+from RuleTree.ensemble._boosting import EarlyStopping, check_loss, resolve_n_jobs, seeded_copy
 
 
 class GBoostClassifier(ClassifierMixin, RuleTreeBase):
@@ -25,24 +24,24 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
 
     Parameters
     ----------
-    base_estimator : RuleTreeRegressor, default=RuleTreeRegressor(max_depth=4)
-        Estimator fitted at each iteration.
+    base_estimator : RuleTreeRegressor, default=None
+        Estimator fitted at each iteration. If None, RuleTreeRegressor(max_depth=4), built at fit time.
     n_estimators : int, default=100
         Maximum number of estimators per class.
     learning_rate : float, default=0.1
         Shrinkage of the contribution of each estimator.
     loss : 'squared_loss' or callable, default='squared_loss'
-        Checked but not used.
+        Checked at fit time (any other string raises ValueError) but not used.
     patience : int, default=5
         Number of iterations without improvement before stopping.
     val_size : float, default=0.15
         Fraction of the training set used for validation (stratified).
-    n_jobs : int, default=os.cpu_count()
-        Number of processes (at most one per class); with 1, the classes are fitted in the current
-        process.
-    random_state : int, default=42
+    n_jobs : int or None, default=None
+        Number of processes (at most one per class). None or -1 use all the CPUs; with 1, the classes are
+        fitted in the current process.
+    random_state : int or None, default=42
         Seed of the split between training and validation, and of the trees whose base estimator has no
-        random_state (each tree gets a different seed drawn from it).
+        random_state (each tree gets a different seed drawn from it). If None, they change at every fit.
 
     Attributes
     ----------
@@ -68,14 +67,12 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
     >>> round(model.score(X, y), 3)
     0.919
     """
-    def __init__(self, base_estimator=RuleTreeRegressor(max_depth=4), n_estimators=100, learning_rate=.1,
-                 loss='squared_loss', patience=5, val_size=.15, n_jobs=cpu_count(), random_state=42):
+    def __init__(self, base_estimator=None, n_estimators=100, learning_rate=.1,
+                 loss='squared_loss', patience=5, val_size=.15, n_jobs=None, random_state=42):
         """Initialize the GBoostClassifier; see the class documentation for the parameters."""
         self.base_estimator = base_estimator
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
-        if loss != 'squared_loss' and type(loss) is str:
-            raise ValueError('loss must be squared_loss or callable')
         self.loss = loss
         self.patience = patience
         self.n_jobs = n_jobs
@@ -97,6 +94,9 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
         -------
         self : GBoostClassifier
         """
+        check_loss(self.loss)
+        n_jobs = resolve_n_jobs(self.n_jobs)
+        base_estimator = RuleTreeRegressor(max_depth=4) if self.base_estimator is None else self.base_estimator
         self.classes_ = np.unique(y).tolist()
         n_classes = len(self.classes_)
 
@@ -117,7 +117,7 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
                 classe,
                 X,
                 y,
-                self.base_estimator,
+                base_estimator,
                 self.base_prediction_[i],
                 self.base_log_odds[i],
                 self.learning_rate,
@@ -130,10 +130,10 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
             for i, classe in enumerate(self.classes_)
         ]
 
-        if self.n_jobs == 1:  # no new process: works also in scripts without if __name__ == "__main__"
+        if n_jobs == 1 or n_classes == 1:  # no new process: works also in scripts without if __name__ == "__main__"
             results = map(_train_one_class, args)
         else:
-            with ProcessPoolExecutor(max_workers=min(self.n_jobs, len(self.classes_))) as ex:
+            with ProcessPoolExecutor(max_workers=min(n_jobs, n_classes)) as ex:
                 results = list(ex.map(_train_one_class, args))
         for i, estimators in results:
             self.estimators_[i] = estimators

@@ -20,12 +20,13 @@ class XGBoostRegressor(GBoostRegressor):
     learning_rate : float, default=0.3
         Shrinkage of the contribution of each tree.
     n_estimators, loss, patience, val_size, random_state
-        As in GBoostRegressor.
+        As in GBoostRegressor. The boosting also stops when a tree finds no split (EmptyXGBTreeException,
+        e.g. with a constant target or a high gamma).
 
     Attributes
     ----------
     base_prediction_ : float
-        Initial prediction (mean of the target).
+        Initial prediction (0.5, as the base_score of XGBoost).
     estimators_ : list of RuleTreeXGBoostRegressor
         Fitted trees.
 
