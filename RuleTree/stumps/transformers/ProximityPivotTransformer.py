@@ -35,6 +35,8 @@ class ProximityPivotTransformer(PivotTransformer):
         Regression only: see PivotTransformer.
     tree_params : dict, default=None
         Parameters of the decision trees that select the discriminative pivots.
+        If None, the scikit-learn defaults (e.g. random_state=None: ties broken at random, not
+        reproducible); the stumps pass their own parameters.
     discriminative : {'tree', 'householder', 'bivariate'}, default='tree'
         How the discriminative pivots are found (see PivotSelection).
     max_oblique_features : int, default=2

@@ -19,7 +19,7 @@ class TfidfTransformer(RuleTreeBaseTransformer):
 
     Parameters
     ----------
-    max_features : int, default=1000
+    max_features : int or None, default=1000
         Size of the vocabulary: the most frequent words. None for all the words.
     ngram_range : tuple (min_n, max_n), default=(1, 1)
         Lengths of the sequences of words of the vocabulary.

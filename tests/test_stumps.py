@@ -252,3 +252,38 @@ def test_pivot_rule_ignores_columns_names(iris):
 
     assert rule["textual_rule"] == stump.get_rule()["textual_rule"]
     assert rule["textual_rule"].startswith(f"P_{stump.feature_original} <= ")
+
+
+def test_stump_without_components():
+    with pytest.raises(ValueError, match="needs a transformer"):
+        Stump(splitter=RegressionSplitter()).supported_data_types
+    with pytest.raises(ValueError, match="needs a splitter"):
+        Stump(MatrixTransformer()).task
+
+
+def test_oblique_split_type_checked_also_after_set_params(iris):
+    X, y = iris
+    stump = ObliqueDecisionTreeStumpClassifier().set_params(oblique_split_type="typo")
+    with pytest.raises(ValueError, match="oblique_split_type"):
+        stump.fit(X, y, context=None, node_id=None, cache=None)
+
+
+def test_shapelet_stump_seeds_its_splitter():
+    stump = ShapeletTreeStumpClassifier(**shapelet_kwargs(), random_state=3)
+    assert stump._make_splitter().random_state == 3
+
+
+def test_shapelet_window_longer_than_the_series(time_series):
+    X_ts, y = time_series
+    stump = ShapeletTreeStumpClassifier(n_shapelets=2, sliding_window=X_ts.shape[-1] + 10, selection="random")
+    stump.fit(X_ts, y, data_type=DATA_TYPE_TS, context=None, node_id=None, cache=None)
+    assert stump.transformer_.st_.shapelets.shape[-1] == X_ts.shape[-1]
+
+
+def test_shapelet_selection_must_match_the_task(time_series):
+    from RuleTree.stumps.transformers import ShapeletTransformer
+
+    X_ts, y = time_series
+    with pytest.raises(ValueError, match="does not match ml_task"):
+        ShapeletTransformer(n_shapelets=2, sliding_window=5, selection="mi_reg").fit(
+            X_ts, y, context=None, node_id=None, cache=None)

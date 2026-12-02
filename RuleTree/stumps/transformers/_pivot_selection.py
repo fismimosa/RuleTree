@@ -4,7 +4,7 @@ import numpy as np
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from RuleTree.exceptions import NoSplitFoundWarning
-from RuleTree.utils.define import MODEL_TYPE_REG
+from RuleTree.utils.define import MODEL_TYPE_CLF, MODEL_TYPE_REG
 
 
 class PivotSelection:
@@ -25,7 +25,7 @@ class PivotSelection:
     ----------
     ml_task : {MODEL_TYPE_CLF, MODEL_TYPE_REG}
         Task of the stump.
-    k : int, default=None
+    k : int or None, default=None
         Regression only: number of nearest and farthest instances used to measure the contrast of a
         pivot. None for the square root of the number of instances (between 5 and n - 1).
     reg_contrast_lambda : float, default=0.2
@@ -271,6 +271,8 @@ class PivotSelection:
         -------
         self : PivotSelection
         """
+        if self.ml_task not in (MODEL_TYPE_CLF, MODEL_TYPE_REG):
+            raise ValueError(f"ml_task must be {MODEL_TYPE_CLF!r} or {MODEL_TYPE_REG!r}, got {self.ml_task!r}")
         descriptives, discriminatives = [], []
         if self.ml_task == MODEL_TYPE_REG:
             descriptives = [self.compute_descriptive_regression(distance_matrix, y, sample_weight=sample_weight)]

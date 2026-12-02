@@ -36,19 +36,20 @@ class Shapelets(TransformerMixin):
         square root of the number of time series, from each class in proportion to its size. If
         np.inf, all the subsequences of the time series.
     
-    n_ts_for_selection_per_class : int, default=np.inf
+    n_ts_for_selection_per_class : int or numpy.inf, default=np.inf
         Number of time series of each class (of all the time series, for regression) from which the
-        candidates are drawn, chosen at random.
+        candidates are drawn, chosen at random. numpy.inf uses all of them.
     
     sliding_window : int, default=50
-        Length of the shapelets to extract.
+        Length of the shapelets to extract; at most the length of the time series (a longer window is
+        reduced to it).
     
     selection : str, default='random'
         Method used to select the final shapelets from candidates:
         - 'random': random selection
-        - 'mi_clf': mutual information (classification)
-        - 'mi_reg': mutual information (regression)
-        - 'cluster': KMedoids clustering
+        - 'mi_clf': mutual information (classification only; requires y with a single target)
+        - 'mi_reg': mutual information (regression only; requires y with a single target)
+        - 'cluster': KMedoids clustering (requires scikit-learn-extra)
     
     distance : str or callable, default='euclidean'
         Distance metric to use for computing distances between shapelets and time series.
@@ -57,8 +58,9 @@ class Shapelets(TransformerMixin):
     mi_n_neighbors : int, default=100
         Number of neighbors to use for mutual information calculation.
     
-    random_state : int, default=42
-        Random seed for reproducibility.
+    random_state : int or None, default=42
+        Random seed for reproducibility; None is not reproducible. fit also seeds the global random
+        generators of numpy and of the random module.
     
     n_jobs : int, default=1
         Number of parallel jobs. If -1, uses all available processors.
@@ -149,6 +151,16 @@ class Shapelets(TransformerMixin):
 
         if X.shape[1] != 1:
             raise NotImplementedError("Multivariate TS are not supported (yet).")
+        if self.ml_task not in (MODEL_TYPE_CLF, MODEL_TYPE_REG):
+            raise ValueError(f"ml_task must be {MODEL_TYPE_CLF!r} or {MODEL_TYPE_REG!r}, got {self.ml_task!r}")
+        if (self.selection, self.ml_task) in (("mi_clf", MODEL_TYPE_REG), ("mi_reg", MODEL_TYPE_CLF)):
+            raise ValueError(f"selection={self.selection!r} does not match ml_task={self.ml_task!r}: use "
+                             f"{'mi_reg' if self.ml_task == MODEL_TYPE_REG else 'mi_clf'!r}")
+        if self.selection.startswith("mi_") and y is None:
+            raise ValueError(f"selection={self.selection!r} requires y")
+        if self.sliding_window < 1:
+            raise ValueError(f"sliding_window must be at least 1, got {self.sliding_window!r}")
+        self._window = min(self.sliding_window, X.shape[-1])
 
         candidate_shapelets = self.__fit_partition(X, y)
 
@@ -189,10 +201,10 @@ class Shapelets(TransformerMixin):
         else:
             groups = [np.flatnonzero(y == label) for label in np.unique(y)]
         groups = [self.__subsample(group) for group in groups]
-        n_positions = X.shape[-1] - self.sliding_window + 1
+        n_positions = X.shape[-1] - self._window + 1
 
         if not isinstance(self.n_shapelets_for_selection, str) and np.isinf(self.n_shapelets_for_selection):
-            return np.array([X[ts_idx, :, start:start + self.sliding_window]
+            return np.array([X[ts_idx, :, start:start + self._window]
                              for group in groups for ts_idx in group for start in range(n_positions)])
 
         if self.n_shapelets_for_selection == 'stratified':
@@ -208,7 +220,7 @@ class Shapelets(TransformerMixin):
             for _ in range(count):
                 ts_idx = group[random.randint(0, len(group) - 1)]
                 start = random.randint(0, n_positions - 1)
-                candidate_shapelets.append(np.copy(X[ts_idx, :, start:start + self.sliding_window]))
+                candidate_shapelets.append(np.copy(X[ts_idx, :, start:start + self._window]))
 
         return np.array(candidate_shapelets)
 

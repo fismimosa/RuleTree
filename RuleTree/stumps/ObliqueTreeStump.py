@@ -110,6 +110,7 @@ class ObliqueTreeStump:
         -------
         transformer : ObliqueTransformer
         """
+        check_oblique_split_type(self.oblique_split_type)  # also after set_params
         if self.oblique_split_type == "householder":
             return HouseholderTransformer(max_oblique_features=self.max_oblique_features, tau=self.tau,
                                           random_state=self.random_state)

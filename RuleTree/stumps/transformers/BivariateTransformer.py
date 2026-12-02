@@ -30,6 +30,8 @@ class BivariateTransformer(ObliqueTransformer):
     tree_params : dict, default=None
         Parameters of the depth-1 decision trees that choose the pair (e.g. ``criterion``,
         ``random_state``).
+        If None, the scikit-learn defaults (e.g. random_state=None: ties broken at random, not
+        reproducible); the stumps pass their own parameters.
 
     Attributes
     ----------
@@ -69,11 +71,15 @@ class BivariateTransformer(ObliqueTransformer):
 
     def _orientations(self):
         """Matrix of shape (2, n_orientations) with the cosine and sine of each angle."""
+        if self.n_orientations < 1:
+            raise ValueError(f"n_orientations must be at least 1, got {self.n_orientations!r}")
         angles = np.linspace(0, np.pi, self.n_orientations, endpoint=False)
         return np.vstack([np.cos(angles), np.sin(angles)])
 
     def _gain(self, X_projected, y, sample_weight=None):
         """Gain of the depth-1 decision tree of the task on the projections of a pair."""
+        if self.ml_task not in (MODEL_TYPE_CLF, MODEL_TYPE_REG):
+            raise ValueError(f"ml_task must be {MODEL_TYPE_CLF!r} or {MODEL_TYPE_REG!r}, got {self.ml_task!r}")
         tree_params = (self.tree_params or {}) | {"max_depth": 1}
         tree = (DecisionTreeRegressor if self.ml_task == MODEL_TYPE_REG else DecisionTreeClassifier)(**tree_params)
         tree.fit(X_projected, y, sample_weight=sample_weight)

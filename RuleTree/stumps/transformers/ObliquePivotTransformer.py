@@ -37,6 +37,8 @@ class ObliquePivotTransformer(PivotTransformer):
         Regression only: see PivotTransformer.
     tree_params : dict, default=None
         Parameters of the decision trees that select the pivots and the directions.
+        If None, the scikit-learn defaults (e.g. random_state=None: ties broken at random, not
+        reproducible); the stumps pass their own parameters.
     oblique_split_type : {'householder', 'bivariate'}, default='householder'
         Type of the oblique directions.
     max_oblique_features : int, default=2
@@ -105,6 +107,8 @@ class ObliquePivotTransformer(PivotTransformer):
     def _oblique(self):
         """A new, unfitted oblique transformer of the distances, of type ``oblique_split_type``."""
         tree_params = self.tree_params or {}
+        if self.oblique_split_type not in ("householder", "bivariate"):
+            raise ValueError(f"oblique_split_type must be 'householder' or 'bivariate', got {self.oblique_split_type!r}")
         if self.oblique_split_type == "bivariate":
             return BivariateTransformer(self.ml_task, n_orientations=self.n_orientations, tree_params=tree_params)
         return HouseholderTransformer(max_oblique_features=self.max_oblique_features, tau=self.tau,

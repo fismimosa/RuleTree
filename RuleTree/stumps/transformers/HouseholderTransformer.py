@@ -93,6 +93,8 @@ class HouseholderTransformer(ObliqueTransformer):
         axis = identity[np.argmax(distances)]
         u = (axis - dominant) / np.linalg.norm(axis - dominant)
 
+        if self.max_oblique_features < 1:
+            raise ValueError(f"max_oblique_features must be at least 1, got {self.max_oblique_features!r}")
         if self.max_oblique_features < n_features:
             keep = np.argpartition(np.abs(u), -self.max_oblique_features)[-self.max_oblique_features:]
             u_kept = np.zeros(n_features)

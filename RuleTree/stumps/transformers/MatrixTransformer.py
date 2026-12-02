@@ -47,11 +47,11 @@ class MatrixTransformer(RuleTreeBaseTransformer):
         y : numpy.ndarray
             Target, all the instances.
         idx : numpy.ndarray, default=None
-            Indices of the instances in the node. If None, all the instances.
+            Not used: the feature types are computed on the whole data set.
         data_type : str, default=None
             Type of X, used as key of the cached values.
         sample_weight : numpy.ndarray, default=None
-            Sample weights, all the instances.
+            Not used.
         context : RuleTree or None
             Tree being built, None outside a tree.
         node_id : str or None

@@ -16,12 +16,6 @@ class ShapeletTreeStump:
     (``class ShapeletTreeStumpClassifier(ShapeletTreeStump, DecisionTreeStumpClassifier)``).
     """
 
-    def _splitter_params(self):
-        """
-        Parameters of the splitter: as in the decision tree stump, but without random_state, which is
-        the one of the shapelet selection.
-        """
-        return super()._splitter_params() | {"random_state": None}
 
     def _make_transformer(self):
         """

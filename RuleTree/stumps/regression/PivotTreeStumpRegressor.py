@@ -33,16 +33,17 @@ class PivotTreeStumpRegressor(PivotTreeStump, DecisionTreeStumpRegressor):
         ``TextEmbedder`` (with it, also texts are supported): the distances (``distance_measure``) are
         computed on the standardized embeddings. Pretrained or stateless (see PivotTransformer). If None,
         time series and images are flattened.
-    k : int, default=None
+    k : int or None, default=None
         Regression only: number of nearest and farthest instances used to measure how well a
         candidate pivot contrasts close and distant instances. None for the square root of the
         number of instances of the node (between 5 and n - 1).
     reg_contrast_lambda : float, default=0.2
         Regression only: weight of the contrast with respect to the gain of the split when the
         descriptive pivot is selected.
-    reg_max_thresholds : int, default=None
+    reg_max_thresholds : int or None, default=None
         Regression only: maximum number of thresholds tested on the distances from each candidate
-        pivot (quantiles). None for ``max(256, sqrt(n))``.
+        pivot (quantiles). None for ``max(256, sqrt(n))``; 0 or a negative value tests all the
+        distinct distances.
     criterion : {'squared_error', 'absolute_error', 'poisson'}, default='squared_error'
         Impurity measure.
     min_samples_leaf : int or float, default=1
@@ -91,7 +92,7 @@ class PivotTreeStumpRegressor(PivotTreeStump, DecisionTreeStumpRegressor):
     >>> from RuleTree.stumps.regression import PivotTreeStumpRegressor
     >>> X, y = load_diabetes(return_X_y=True)
     >>> stump = PivotTreeStumpRegressor(random_state=0).fit(X[:200], y[:200], context=None, node_id=None, cache=None)
-    >>> stump.get_rule()["textual_rule"]  # distance from the training instance 62
+    >>> stump.get_rule()["textual_rule"]  # distance from the training instance 110
     'P_110 <= 4.744'
     """
 

@@ -25,21 +25,28 @@ class ShapeletTreeStumpClassifier(ShapeletTreeStump, DecisionTreeStumpClassifier
         Number of shapelets selected at each node.
     n_shapelets_for_selection : int, numpy.inf or 'stratified', default=500
         Number of candidate subsequences extracted from the time series, among which the shapelets
-        are selected. 'stratified' draws them according to the class distribution.
+        are selected: an int is divided equally among the classes (classification). numpy.inf extracts
+        all the subsequences of the sampled time series; 'stratified' extracts sqrt(n_samples)
+        candidates, from each class in proportion to its size.
     n_ts_for_selection_per_class : int or numpy.inf, default=100
-        Number of time series of each class from which the candidates are extracted.
+        Number of time series of each class (of all the time series, in regression) from which the
+        candidates are extracted, drawn at random; numpy.inf uses all of them.
     sliding_window : int, default=50
-        Length of the shapelets.
+        Length of the shapelets; a window longer than the time series is reduced to their length.
     selection : {'random', 'mi_clf', 'cluster'}, default='mi_clf'
         How the shapelets are selected among the candidates: at random, by mutual information with
-        the target, or as the medoids of a k-medoids clustering (requires scikit-learn-extra).
+        the target ('mi_clf' for classification, 'mi_reg' for regression; it requires a single target,
+        so it cannot be used by the clustering trees, which predict several components: use 'random'
+        there), or as the medoids of a k-medoids clustering (requires scikit-learn-extra).
     distance : {'euclidean', 'sqeuclidean', 'cosine', 'cityblock'} or callable, default='euclidean'
         Distance between a shapelet and a subsequence; the distance of a time series from a shapelet
         is the minimum over the positions of the shapelet.
     mi_n_neighbors : int, default=100
         Number of neighbors used to estimate the mutual information.
-    random_state : int, default=42
-        Seed of the random choices of the candidates and of the shapelets.
+    random_state : int or None, default=42
+        Seed of the random choices of the candidates and of the shapelets, also used by the splitter. If
+        None, a tree gives the stump its own seed; outside a tree, None is not reproducible. Note that fit
+        seeds the global random generators of numpy and of the random module.
     n_jobs : int, default=1
         Number of threads used to compute the distances (-1: all the CPUs).
     criterion : {'gini', 'entropy'}, default='gini'

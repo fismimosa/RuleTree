@@ -35,18 +35,21 @@ class PivotTransformer(RuleTreeBaseTransformer):
     distance_measure : str or callable, default='euclidean'
         Distance between the instances, computed on the standardized features (numerical and one-hot
         encoded categorical): any metric of ``sklearn.metrics.pairwise_distances``.
-    k : int, default=None
+    k : int or None, default=None
         Regression only: number of nearest and farthest instances used to measure how well a
         candidate pivot contrasts close and distant instances. None for the square root of the
         number of instances of the node (between 5 and n - 1).
     reg_contrast_lambda : float, default=0.2
         Regression only: weight of the contrast with respect to the gain of the split when the
         descriptive pivot is selected.
-    reg_max_thresholds : int, default=None
+    reg_max_thresholds : int or None, default=None
         Regression only: maximum number of thresholds tested on the distances from each candidate
-        pivot (quantiles). None for ``max(256, sqrt(n))``.
+        pivot (quantiles). None for ``max(256, sqrt(n))``; 0 or a negative value tests all the
+        distinct distances.
     tree_params : dict, default=None
         Parameters of the decision trees that select the discriminative pivots.
+        If None, the scikit-learn defaults (e.g. random_state=None: ties broken at random, not
+        reproducible); the stumps pass their own parameters.
     standardize : bool, default=True
         Whether the features (or the embeddings) are standardized (z-score) before the distances, so that
         each of them weighs the same.

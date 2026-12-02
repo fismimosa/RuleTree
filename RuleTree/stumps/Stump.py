@@ -27,9 +27,10 @@ class Stump(RuleTreeBaseStump):
     Parameters
     ----------
     transformer : RuleTreeBaseTransformer, default=None
-        Transformer of the data into a feature matrix; it is cloned at each fit.
+        Transformer of the data into a feature matrix; it is cloned at each fit. Required: None (the
+        default only of the subclasses, which build their own) raises ValueError when the stump is used.
     splitter : RuleTreeBaseSplitter, default=None
-        Splitter of the feature matrix; it is cloned at each fit.
+        Splitter of the feature matrix; it is cloned at each fit. Required, as transformer.
 
     Attributes
     ----------
@@ -66,10 +67,14 @@ class Stump(RuleTreeBaseStump):
 
     def _make_transformer(self):
         """A new, unfitted transformer."""
+        if self.transformer is None:
+            raise ValueError("Stump needs a transformer: Stump(transformer, splitter)")
         return sklearn.clone(self.transformer)
 
     def _make_splitter(self):
         """A new, unfitted splitter."""
+        if self.splitter is None:
+            raise ValueError("Stump needs a splitter: Stump(transformer, splitter)")
         return sklearn.clone(self.splitter)
 
     @property

@@ -120,13 +120,6 @@ class PartialPivotTreeStumpClassifier(DecisionTreeStumpClassifier):
         self.min_impurity_decrease = min_impurity_decrease
         self.class_weight = class_weight
 
-    def _splitter_params(self):
-        """
-        Parameters of the splitter: as in the decision tree stump, but without random_state, which is
-        the one of the selection of the partial pivots.
-        """
-        return super()._splitter_params() | {"random_state": None}
-
     def _make_transformer(self):
         """
         A new, unfitted PartialPivotTransformer with the parameters of the stump.
