@@ -6,12 +6,14 @@ from them: see :doc:`/guides/extending`.
 
 .. module:: RuleTree.base
 
+.. currentmodule:: RuleTree.base
+
 .. autosummary::
    :toctree: generated/
    :nosignatures:
 
    ~RuleTreeBase.RuleTreeBase
+   ~RuleTreeBaseGainSplitter.RuleTreeBaseGainSplitter
+   ~RuleTreeBaseSplitter.RuleTreeBaseSplitter
    ~RuleTreeBaseStump.RuleTreeBaseStump
    ~RuleTreeBaseTransformer.RuleTreeBaseTransformer
-   ~RuleTreeBaseSplitter.RuleTreeBaseSplitter
-   ~RuleTreeBaseGainSplitter.RuleTreeBaseGainSplitter

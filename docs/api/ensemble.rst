@@ -5,11 +5,13 @@ Boosting of RuleTrees, on tabular data. See :doc:`/guides/ensembles`.
 
 .. module:: RuleTree.ensemble
 
+.. currentmodule:: RuleTree.ensemble
+
 .. autosummary::
    :toctree: generated/
    :nosignatures:
 
-   ~GBoostRegressor.GBoostRegressor
-   ~GBoostClassifier.GBoostClassifier
-   ~XGBoostRegressor.XGBoostRegressor
    ~EBMRegressor.EBMRegressor
+   ~GBoostClassifier.GBoostClassifier
+   ~GBoostRegressor.GBoostRegressor
+   ~XGBoostRegressor.XGBoostRegressor
