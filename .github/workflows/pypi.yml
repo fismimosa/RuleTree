@@ -4,6 +4,12 @@ on:
   push:
     branches: [ main ]
 
+# a push makes a single run, for its last commit; with pushes close together, only the run of the
+# latest one goes on: the older ones still queued or running are cancelled
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
