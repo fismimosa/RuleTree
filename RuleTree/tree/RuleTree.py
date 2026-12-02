@@ -940,8 +940,9 @@ class RuleTree(RuleTreeBase, ABC):
             Names of the classes, in the order of ``classes_`` (classification trees).
         scaler : TransformerMixin, default=None
             Scaler used to preprocess the data: the thresholds are shown in the original scale.
-        float_precision : int, default=3
-            Number of decimals of the thresholds and of the predicted values.
+        float_precision : int or None, default=3
+            Number of decimals of the thresholds and of the predicted values. If None, they are not
+            rounded.
         max_depth : int, default=None
             Maximum depth drawn: the subtrees below are shown as ``(...)``. If None, the whole tree.
         node_ids : bool, default=True
@@ -1008,8 +1009,9 @@ class RuleTree(RuleTreeBase, ABC):
             Names of the classes, in the order of ``classes_`` (classification trees).
         scaler : TransformerMixin, default=None
             Scaler used to preprocess the data: the thresholds are shown in the original scale.
-        float_precision : int, default=3
-            Number of decimals of the thresholds and of the predicted values.
+        float_precision : int or None, default=3
+            Number of decimals of the thresholds and of the predicted values. If None, they are not
+            rounded.
         max_depth : int, default=None
             Maximum depth drawn: the subtrees below are shown as ``(...)``. If None, the whole tree.
         node_ids : bool, default=True

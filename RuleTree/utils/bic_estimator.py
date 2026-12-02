@@ -18,7 +18,8 @@ def estimate_gaussian_covariances(X, nk, means, resp, reg_covar=1e-06):
     X : array-like of shape (n_samples, n_features)
     nk : array-like of shape (n_components,)
     means : array-like of shape (n_components, n_features)
-    reg_covar : float
+    reg_covar : float, default=1e-06
+        Non-negative value added to the diagonal of each covariance, so that it is invertible.
 
     Returns
     -------
@@ -248,13 +249,16 @@ def bic(X, labels):
     Parameters
     ----------
     X : array of shape (n_samples, n_dimensions)
-        The input samples.
+        The input samples; the columns with strings are turned into ordinal codes.
+    labels : array-like of shape (n_samples,)
+        Cluster of each sample, any hashable values (they are mapped to 0, ..., k - 1).
 
     Returns
     -------
     bic : float
         The lower the better.
     """
+    labels = np.unique(np.asarray(labels), return_inverse=True)[1].ravel()
 
     if X.dtype == np.dtype('O'):
         X = pd.DataFrame(X).infer_objects()

@@ -209,12 +209,6 @@ class RuleTreeBaseTransformer(BaseEstimator, ABC):
         ----------
         feature : int
             Column of the feature matrix.
-        context : RuleTree, default=None
-            The tree, None outside a tree.
-        node_id : str, default=None
-            Identifier of the node of the stump, None outside a tree.
-        cache : dict, default=None
-            Cache of the tree, when called by it; None otherwise.
 
         Returns
         -------
@@ -260,9 +254,10 @@ def get_feature_types(X: np.ndarray, cache: dict = None, data_type: str = None) 
         Feature matrix.
     cache : dict, default=None
         If given, the result is stored under ``("feature_types", data_type)``, so that it is
-        computed once per data type.
+        computed once per data type. If None, it is computed at every call.
     data_type : str, default=None
-        Type of the data X comes from.
+        Type of the data X comes from. With a cache, None is a key like any other, shared by all
+        the matrices passed without a data type: pass it whenever the cache is given.
 
     Returns
     -------

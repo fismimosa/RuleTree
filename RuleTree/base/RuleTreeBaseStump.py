@@ -119,7 +119,7 @@ class RuleTreeBaseStump(BaseEstimator, ABC):
             Names of the features, used instead of their indices.
         scaler : TransformerMixin, default=None
             Scaler used to preprocess the data: the thresholds are shown in the original scale.
-        float_precision : int, default=3
+        float_precision : int or None, default=3
             Number of decimals of the thresholds. If None, they are not rounded.
 
         Returns
@@ -143,8 +143,8 @@ class RuleTreeBaseStump(BaseEstimator, ABC):
             Names of the tabular features.
         scaler : TransformerMixin, default=None
             Scaler used to preprocess the data: the thresholds are shown in the original scale.
-        float_precision : int, default=3
-            Number of decimals of the threshold.
+        float_precision : int or None, default=3
+            Number of decimals of the threshold. If None, it is not rounded.
 
         Returns
         -------
@@ -451,7 +451,7 @@ def numerical_rule(feature_idx, feature_name: str, threshold, float_precision=3,
         Text of the feature in the rule, e.g. ``"X_3"`` or ``"P_12"``.
     threshold : float
         Threshold of the split.
-    float_precision : int, default=3
+    float_precision : int or None, default=3
         Number of decimals of the threshold in the text; None for no rounding.
     **attributes : dict
         Other keys of the rule.

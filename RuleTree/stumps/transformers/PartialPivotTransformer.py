@@ -38,8 +38,9 @@ class PartialPivotTransformer(RuleTreeBaseTransformer):
     use_combination : bool, default=True
         With the strategies based on feature importances, whether to use all the combinations of the
         important features or only the set of all of them.
-    random_state : int, default=42
-        Seed of the random choices.
+    random_state : int or None, default=42
+        Seed of the random choices; None is not reproducible. Note that fit seeds the global random
+        generators of numpy and of the random module.
     n_jobs : int, default=1
         Number of threads used to compute the distances (-1: all the CPUs).
 

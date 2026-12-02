@@ -24,7 +24,8 @@ def evaluate_classification(y_true, y_pred, y_proba=None, labels=None) -> dict:
         the metrics based on probabilities are not computed.
     labels : array-like of shape (n_classes,), default=None
         Classes, in the order of the columns of ``y_proba`` (e.g. ``model.classes_``). If None, the
-        sorted classes of ``y_true``.
+        sorted classes of ``y_true``; with y_proba, they must then be as many as its columns (otherwise
+        ValueError).
 
     Returns
     -------
@@ -61,6 +62,9 @@ def evaluate_classification(y_true, y_pred, y_proba=None, labels=None) -> dict:
 
     if y_proba is not None:
         y_proba = np.asarray(y_proba)
+        if y_proba.ndim == 2 and y_proba.shape[1] != len(labels):
+            raise ValueError(f"y_proba has {y_proba.shape[1]} columns but there are {len(labels)} classes: pass "
+                             f"labels (e.g. model.classes_), the classes in the order of the columns")
         if binary:
             score_positive = y_proba[:, -1] if y_proba.ndim == 2 else y_proba
             y_positive = np.asarray(y_true) == labels[-1]

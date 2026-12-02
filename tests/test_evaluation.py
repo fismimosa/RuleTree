@@ -66,3 +66,25 @@ def test_fairness_of_a_fair_partition():
 
     assert evaluate_fairness(labels, sex) == {"balance": 1.0, "max_fairness_cost": 0.0}
     assert evaluate_fairness(labels, sex, {"F": 1.0, "M": 0.0})["max_fairness_cost"] == 0.5
+
+
+def test_classification_probabilities_need_labels_when_classes_are_missing():
+    import numpy as np
+    import pytest
+
+    from RuleTree.evaluation import evaluate_classification
+
+    y_true = np.array([0, 1, 0, 1])
+    y_proba = np.array([[.8, .1, .1], [.1, .8, .1], [.7, .2, .1], [.2, .7, .1]])
+    with pytest.raises(ValueError, match="pass labels"):
+        evaluate_classification(y_true, y_true, y_proba)
+    assert evaluate_classification(y_true, y_true, y_proba, labels=[0, 1, 2])["accuracy"] == 1
+
+
+def test_bic_with_any_cluster_labels():
+    import numpy as np
+
+    from RuleTree.utils.bic_estimator import bic
+
+    X = np.random.default_rng(0).normal(size=(50, 2))
+    assert bic(X, [0] * 25 + [1] * 25) == bic(X, [0] * 25 + [2] * 25) == bic(X, ["a"] * 25 + ["b"] * 25)

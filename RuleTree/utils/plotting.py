@@ -139,8 +139,15 @@ def export_graphviz(node, graph=None, *, columns_names: Optional[list] = None, c
                     wrap: Optional[int] = None, show_media: bool = False):
     """
     The subtree of a node as a Graphviz graph, with the boxes, colors and media of ``plot_tree`` (see
-    ``RuleTree.export_graphviz`` for the parameters). The media are drawn with matplotlib into PNG
+    ``RuleTree.export_graphviz`` for the other parameters). The media are drawn with matplotlib into PNG
     files of a temporary directory, which the graph references.
+
+    Parameters
+    ----------
+    node : RuleTreeNode
+        Root of the subtree.
+    graph : graphviz.Digraph, default=None
+        Graph to add the nodes to. If None, a new Digraph named 'RuleTree'.
 
     Returns
     -------

@@ -4,7 +4,7 @@ import numpy as np
 
 
 
-def xgboost_similarity_score_regression(residuals:np.ndarray, cover:int, _lambda:int=0) -> float:
+def xgboost_similarity_score_regression(residuals:np.ndarray, cover:int, _lambda: float = 0) -> float:
     """
     XGBoost similarity score of a node, for regression.
 
@@ -15,7 +15,7 @@ def xgboost_similarity_score_regression(residuals:np.ndarray, cover:int, _lambda
     cover : int
         Cover of the node (see xgboost_cover_regression).
     _lambda : float, default=0
-        L2 regularization.
+        L2 regularization (0: none; the XGBoost trees and splitters always pass their own lam).
 
     Returns
     -------
