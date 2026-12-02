@@ -19,9 +19,9 @@ class ClassificationSplitter(DecisionTreeSplitter):
 
     Parameters
     ----------
-    criterion : {'gini', 'entropy'} or callable, default='gini'
-        Impurity measure. A callable ``f(y, sample_weight, class_weight) -> float`` is supported only
-        for categorical features.
+    criterion : {'gini', 'entropy', 'log_loss'} or callable, default='gini'
+        Impurity measure ('log_loss' is the same as 'entropy'). A callable
+        ``f(y, sample_weight, class_weight) -> float`` is supported only for categorical features.
     min_samples_leaf : int or float, default=1
         Minimum number of instances in each child (a fraction of the instances of the node if
         float). Applies to the numerical features.
@@ -36,7 +36,8 @@ class ClassificationSplitter(DecisionTreeSplitter):
     min_impurity_decrease : float, default=0.0
         A numerical split is kept only if it decreases the weighted impurity by at least this value.
     class_weight : dict, 'balanced' or None, default=None
-        Weights of the classes in the impurity; 'balanced' weighs them inversely to their frequency.
+        Weights of the classes in the impurity (class -> weight, 1 for the missing classes); 'balanced'
+        weighs them inversely to their frequency in the node. If None, every class has weight 1.
 
     Attributes
     ----------
@@ -79,6 +80,8 @@ class ClassificationSplitter(DecisionTreeSplitter):
 
     _sklearn_tree = DecisionTreeClassifier
 
+    _criteria = ("gini", "entropy", "log_loss")
+
     def __init__(self, criterion='gini', min_samples_leaf=1, min_weight_fraction_leaf=0.0, max_features=None,
                  random_state=None, min_impurity_decrease=0.0, class_weight=None):
         """Initialize the ClassificationSplitter; see the class documentation for the parameters."""
@@ -91,16 +94,18 @@ class ClassificationSplitter(DecisionTreeSplitter):
         return {"class_weight": self.class_weight}
 
     def _class_weight(self, y):
-        """Class -> weight with class_weight='balanced', computed on the node; None otherwise."""
+        """Class -> weight: class_weight if a dict, computed on the node if 'balanced', None otherwise."""
+        if self.class_weight is None or isinstance(self.class_weight, dict):
+            return self.class_weight
         if self.class_weight != "balanced":
-            return None
+            raise ValueError(f"class_weight must be a dict, 'balanced' or None, got {self.class_weight!r}")
         classes = np.unique(y)
         return {class_label: len(y) / (len(classes) * np.sum(y == class_label)) for class_label in classes}
 
     def _impurities(self, y, left, sample_weight=None):
         """
-        Impurity of the node (with the sample weights) and of the two children, with the class weights of
-        the node if class_weight is 'balanced'.
+        Impurity of the node and of the two children (with the sample weights, if any), with the class
+        weights of class_weight.
         """
         class_weight = self._class_weight(y)
         if callable(self.criterion):
@@ -112,4 +117,8 @@ class ClassificationSplitter(DecisionTreeSplitter):
             def impurity(y_part, weights):
                 return float(CLASSIFICATION_IMPURITIES[self.criterion](class_weights(y_part, classes, weights,
                                                                                      class_weight)))
-        return [impurity(y, sample_weight), impurity(y[left], None), impurity(y[~left], None)]
+        if sample_weight is None:
+            return [impurity(y, None), impurity(y[left], None), impurity(y[~left], None)]
+        sample_weight = np.asarray(sample_weight)
+        return [impurity(y, sample_weight), impurity(y[left], sample_weight[left]),
+                impurity(y[~left], sample_weight[~left])]

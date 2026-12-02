@@ -105,12 +105,12 @@ class RuleTreeBaseGainSplitter(RuleTreeBaseSplitter, ABC):
             Sample weights of the instances in the node, passed to gain.
         check_input : bool, default=True
             Not used.
-        context : RuleTree, default=None
+        context : RuleTree or None
             Tree being built, None outside a tree.
-        node_id : str, default=None
+        node_id : str or None
             Identifier of the node, e.g. ``"Rl"`` (``context.get_node_by_id(node_id)``), None outside a tree.
-        cache : dict, default=None
-            Cache of the tree, when called by it; None otherwise.
+        cache : dict or None
+            Cache of the tree (namespace -> dictionary of values), None outside a tree.
 
         Returns
         -------

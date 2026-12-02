@@ -20,8 +20,9 @@ class RegressionSplitter(DecisionTreeSplitter):
 
     Parameters
     ----------
-    criterion : {'squared_error', 'absolute_error', 'poisson'} or callable, default='squared_error'
-        Impurity measure. A callable ``f(y_true, y_pred) -> float`` (e.g. a scikit-learn metric) is
+    criterion : {'squared_error', 'friedman_mse', 'absolute_error', 'poisson'} or callable, default='squared_error'
+        Impurity measure ('friedman_mse' chooses the numerical splits as scikit-learn; its impurity is the
+        squared error). The sample weights are not used by the impurity of the nodes. A callable ``f(y_true, y_pred) -> float`` (e.g. a scikit-learn metric) is
         supported only for categorical features.
     min_samples_leaf : int or float, default=1
         Minimum number of instances in each child (a fraction of the instances of the node if
@@ -75,6 +76,8 @@ class RegressionSplitter(DecisionTreeSplitter):
     task = MODEL_TYPE_REG
 
     _sklearn_tree = DecisionTreeRegressor
+
+    _criteria = ("squared_error", "friedman_mse", "absolute_error", "poisson")
 
     def __init__(self, criterion='squared_error', min_samples_leaf=1, min_weight_fraction_leaf=0.0,
                  max_features=None, random_state=None, min_impurity_decrease=0.0):

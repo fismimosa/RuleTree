@@ -17,11 +17,11 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
     Parameters
     ----------
     lam : float
-        L2 regularization of the leaf values: the similarity score of a node is
+        L2 regularization of the leaf values, required (>= 0): the similarity score of a node is
         ``sum(residuals) ** 2 / (n + lam)``.
     approximation : {None, 'quantile'}, default=None
         With 'quantile', only ``n_quantiles`` thresholds (quantiles) are tested on each numerical
-        feature, instead of all the values.
+        feature. If None, every value halfway between consecutive distinct values is tested.
     n_quantiles : int, default=32
         Number of thresholds tested with approximation='quantile'.
     min_cover : float, default=1
@@ -124,9 +124,9 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         categorical : list of int
             Indices of the categorical columns of X.
         sample_weight : numpy.ndarray of shape (n_samples,), default=None
-            Sample weights of the instances in the node.
+            Not used: the XGBoost gain counts the instances.
         check_input : bool, default=True
-            Whether to check the input data.
+            Not used.
         context : RuleTree or None
             Tree being built, None outside a tree.
         node_id : str or None
@@ -228,13 +228,13 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         y : numpy.ndarray of shape (n_samples,)
             Target of the instances in the node.
         sample_weight : numpy.ndarray of shape (n_samples,), default=None
-            Sample weights of the instances in the node.
-        context : RuleTree, default=None
+            Not used.
+        context : RuleTree or None
             The tree, None outside a tree.
-        node_id : str, default=None
+        node_id : str or None
             Identifier of the node, e.g. ``"Rl"`` (``context.get_node_by_id(node_id)``), None outside a tree.
-        cache : dict, default=None
-            Cache of the tree, when called by it; None otherwise.
+        cache : dict or None
+            Cache of the tree (namespace -> dictionary of values), None outside a tree.
         """
         left = self.apply(X, context=context, node_id=node_id, cache=cache) == 1
 

@@ -26,7 +26,7 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
     Parameters
     ----------
     criterion : str or callable
-        Impurity measure (see the subclasses).
+        Impurity measure, required (the subclasses set the default and the accepted values).
     min_samples_leaf : int or float, default=1
         Minimum number of instances in each child (a fraction of the instances of the node if
         float). Applies to the numerical features.
@@ -61,6 +61,9 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
 
     # scikit-learn tree (DecisionTreeClassifier or DecisionTreeRegressor) that splits the numerical features
     _sklearn_tree = None
+
+    # criteria accepted as strings (a callable is also accepted)
+    _criteria = ()
 
     def __init__(self, criterion, min_samples_leaf=1, min_weight_fraction_leaf=0.0, max_features=None,
                  random_state=None, min_impurity_decrease=0.0):
@@ -117,12 +120,12 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
             Sample weights of the instances in the node.
         check_input : bool, default=True
             Whether to check the input data.
-        context : RuleTree, default=None
+        context : RuleTree or None
             Tree being built, None outside a tree.
-        node_id : str, default=None
+        node_id : str or None
             Identifier of the node, e.g. ``"Rl"`` (``context.get_node_by_id(node_id)``), None outside a tree.
-        cache : dict, default=None
-            Cache of the tree, when called by it; None otherwise.
+        cache : dict or None
+            Cache of the tree (namespace -> dictionary of values), None outside a tree.
 
         Returns
         -------
@@ -134,6 +137,8 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
         NoSplitFoundWarning
             If no split is found.
         """
+        if not callable(self.criterion) and self.criterion not in self._criteria:
+            raise ValueError(f"criterion must be one of {self._criteria} or a callable, got {self.criterion!r}")
         self.feature_, self.threshold_, self.is_categorical_, self.impurity_ = None, None, False, None
         self.gain_ = -float('inf')
 

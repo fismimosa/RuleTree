@@ -20,7 +20,8 @@ class FlatMatrixClassificationSplitter(FlatMatrixSplitter):
     min_samples_leaf : int or float, default=1
         Minimum number of instances in each child (a fraction of the instances of the node if float).
     class_weight : dict, 'balanced' or None, default=None
-        Weights of the classes in the impurity; 'balanced' weighs them inversely to their frequency.
+        Weights of the classes in the impurity (class -> weight, 1 for the missing classes); 'balanced'
+        weighs them inversely to their frequency in the node. If None, every class has weight 1.
     gain_function : callable, default=None
         Gain of all the candidates of a node, instead of the information gain (see FlatMatrixSplitter).
 
@@ -72,9 +73,11 @@ class FlatMatrixClassificationSplitter(FlatMatrixSplitter):
         """Weight of each class."""
         if self.class_weight is None:
             return np.ones(len(classes))
+        if isinstance(self.class_weight, dict):
+            return np.array([self.class_weight.get(class_label, 1.0) for class_label in classes])
         if self.class_weight == "balanced":
             return counts.sum() / (len(classes) * counts)
-        return np.array([self.class_weight.get(class_label, 1.0) for class_label in classes])
+        raise ValueError(f"class_weight must be a dict, 'balanced' or None, got {self.class_weight!r}")
 
     def _statistics(self, y, sample_weight=None) -> np.ndarray:
         """

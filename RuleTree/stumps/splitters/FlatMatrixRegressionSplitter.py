@@ -14,8 +14,9 @@ class FlatMatrixRegressionSplitter(FlatMatrixSplitter):
 
     Parameters
     ----------
-    criterion : {'squared_error', 'poisson'}, default='squared_error'
-        Impurity measure. 'poisson' is half the Poisson deviance: the target cannot be negative, and a child whose target
+    criterion : {'squared_error', 'friedman_mse', 'poisson'}, default='squared_error'
+        Impurity measure ('friedman_mse' is the same as 'squared_error'; other values raise ValueError at
+        fit time). 'poisson' is half the Poisson deviance: the target cannot be negative, and a child whose target
         sums to 0 is not allowed.
     min_samples_leaf : int or float, default=1
         Minimum number of instances in each child (a fraction of the instances of the node if float).

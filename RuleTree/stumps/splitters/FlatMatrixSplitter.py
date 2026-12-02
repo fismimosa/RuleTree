@@ -31,9 +31,10 @@ class FlatMatrixSplitter(RuleTreeBaseSplitter, ABC):
     Parameters
     ----------
     criterion : str
-        Impurity measure (see the subclasses).
+        Impurity measure, required (the subclasses set the default and the accepted values).
     min_samples_leaf : int or float, default=1
-        Minimum number of instances in each child (a fraction of the instances of the node if float).
+        Minimum number of instances in each child (a fraction of the instances of the node if float:
+        1.0 means all the instances, so no split is possible).
     gain_function : callable, default=None
         Gain of all the candidates of a node, called once per node with their impurities, the data of the
         node and the conditions of the splits; None for :func:`information_gain`. The signature is

@@ -294,3 +294,41 @@ def test_xgboost_splitter_as_the_exhaustive_search(case):
         splitter = splitter.fit(X, target, numerical, categorical, context=None, node_id=None, cache=None)
         assert (splitter.feature_, splitter.threshold_) == exhaustive_xgboost_split(splitter, X, target, numerical,
                                                                                   categorical)
+
+
+@pytest.mark.parametrize("splitter", [ClassificationSplitter(criterion="gin"), RegressionSplitter(criterion="mse")])
+def test_unknown_criterion(splitter):
+    with pytest.raises(ValueError, match="criterion"):
+        splitter.fit(X, y_clf, NUMERICAL, CATEGORICAL, context=None, node_id=None, cache=None)
+
+
+def test_regression_statistics_unknown_criterion():
+    from RuleTree.utils.impurity import regression_statistics
+
+    with pytest.raises(ValueError, match="Unknown criterion"):
+        regression_statistics(y_reg, "absolute_error")
+
+
+def test_class_weight_dict_is_used_by_the_categorical_splits():
+    """With only the categorical feature, the impurity of the node depends on the class weights."""
+    plain = ClassificationSplitter().fit(X, y_clf, [], CATEGORICAL, context=None, node_id=None, cache=None)
+    weighted = ClassificationSplitter(class_weight={0: 1, 1: 10}).fit(X, y_clf, [], CATEGORICAL, context=None,
+                                                                    node_id=None, cache=None)
+    assert weighted.impurity_[0] != plain.impurity_[0]
+
+
+def test_sample_weight_in_the_impurity_of_the_children():
+    weights = np.arange(1, 9, dtype=float)
+    splitter = ClassificationSplitter().fit(X, np.array([0, 1, 0, 1, 1, 0, 1, 0]), NUMERICAL, [], weights,
+                                            context=None, node_id=None, cache=None)
+    left = splitter.apply(X) == 1
+    unweighted = ClassificationSplitter()._impurities(np.array([0, 1, 0, 1, 1, 0, 1, 0]), left)
+    assert splitter.impurity_[1:] != unweighted[1:]
+
+
+def test_flat_matrix_invalid_class_weight():
+    from RuleTree.stumps.splitters import FlatMatrixClassificationSplitter
+
+    with pytest.raises(ValueError, match="class_weight"):
+        FlatMatrixClassificationSplitter(class_weight="uniform").fit(
+            X[:, :2].astype(float), y_clf, [0, 1], [], context=None, node_id=None, cache=None)

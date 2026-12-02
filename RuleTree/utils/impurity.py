@@ -109,8 +109,8 @@ def regression_statistics(y, criterion="squared_error", sample_weight=None) -> n
     ----------
     y : numpy.ndarray of shape (n_samples,)
         Target.
-    criterion : {'squared_error', 'poisson'}, default='squared_error'
-        Impurity measure.
+    criterion : {'squared_error', 'friedman_mse', 'poisson'}, default='squared_error'
+        Impurity measure ('friedman_mse' has the statistics of 'squared_error').
     sample_weight : numpy.ndarray of shape (n_samples,), default=None
         Weight of each instance; 1 if None.
 
@@ -121,8 +121,10 @@ def regression_statistics(y, criterion="squared_error", sample_weight=None) -> n
     Raises
     ------
     ValueError
-        If the criterion is 'poisson' and the target has negative values.
+        If the criterion is unknown, or it is 'poisson' and the target has negative values.
     """
+    if criterion not in ("squared_error", "friedman_mse", "poisson"):
+        raise ValueError(f"Unknown criterion {criterion!r}: use 'squared_error', 'friedman_mse' or 'poisson'")
     weights = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
     y = np.asarray(y, dtype=float)
     if criterion == "poisson":
