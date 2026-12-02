@@ -118,7 +118,7 @@ transformer and the splitter of a :class:`~RuleTree.stumps.Stump.Stump`, are sav
       :caption: Output
 
       RuleTree.tree.RuleTreeClassifier RuleTreeClassifier
-      {'max_depth': 2, 'max_leaf_nodes': inf, 'min_samples_split': 2, 'prune_useless_leaves': True, 'random_state': 0, 'stump_selection': 'random'}
+      {'exceptions': 'raise', 'max_depth': 2, 'max_leaf_nodes': inf, 'min_samples_split': 2, 'prune_useless_leaves': True, 'random_state': 0, 'stump_selection': 'random'}
       [
        [
         1.0,
