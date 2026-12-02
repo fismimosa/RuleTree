@@ -23,10 +23,12 @@ class CA(base.BaseEstimator, base.TransformerMixin):
         Whether to copy the data.
     check_input : bool, default=True
         Whether to check the input.
-    random_state : int, default=None
-        Seed of the SVD.
+    random_state : int, RandomState instance or None, default=None
+        Seed of the randomized SVD. If None, numpy's global random generator (not reproducible). Not
+        used with engine='fbpca'.
     engine : {'auto', 'sklearn', 'fbpca'}, default='auto'
-        SVD implementation.
+        SVD implementation: 'auto' is 'sklearn' (scikit-learn's randomized_svd); 'fbpca' requires the
+        fbpca package.
     """
     def __init__(self, n_components=2, n_iter=10, copy=True, check_input=True, random_state=None,
                  engine='auto'):
@@ -119,8 +121,9 @@ class CA(base.BaseEstimator, base.TransformerMixin):
 
     def _transform(self, X):
         """The row principal coordinates."""
-        if isinstance(X, pd.DataFrame.sparse):
-            X = X.to_coo()
+        if isinstance(X, pd.DataFrame) and len(X.columns) and all(
+                isinstance(dtype, pd.SparseDtype) for dtype in X.dtypes):
+            X = X.sparse.to_coo()
         elif isinstance(X, pd.DataFrame):
             X = X.values
 

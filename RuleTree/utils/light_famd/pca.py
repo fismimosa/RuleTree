@@ -25,13 +25,15 @@ class PCA(base.BaseEstimator, base.TransformerMixin):
     n_iter : int, default=2
         Number of iterations of the randomized SVD.
     copy : bool, default=True
-        Whether to copy the data.
+        Whether to copy the data; if False, a numpy array passed to fit is scaled in place.
     check_input : bool, default=True
         Whether to check the input.
-    random_state : int, default=None
-        Seed of the SVD.
+    random_state : int, RandomState instance or None, default=None
+        Seed of the randomized SVD. If None, numpy's global random generator (not reproducible). Not
+        used with engine='fbpca'.
     engine : {'auto', 'sklearn', 'fbpca'}, default='auto'
-        SVD implementation.
+        SVD implementation: 'auto' is 'sklearn' (scikit-learn's randomized_svd); 'fbpca' requires the
+        fbpca package.
     """
 
     def __init__(self, rescale_with_mean=True, rescale_with_std=True, n_components=2, n_iter=2,

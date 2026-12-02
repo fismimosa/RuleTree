@@ -18,9 +18,10 @@ class MFA(pca.PCA):
     Parameters
     ----------
     groups : dict, default=None
-        Name -> list of columns of each group.
+        Name -> list of columns of each group. Required: fit raises ValueError if None (FAMD sets it
+        from the types of the columns).
     normalize : bool, default=True
-        Whether to standardize the numerical groups.
+        Whether to center each numerical column and scale it to unit L2 norm.
     n_components, n_iter, copy, check_input, random_state, engine
         See PCA.
     """

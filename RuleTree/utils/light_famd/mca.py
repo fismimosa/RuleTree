@@ -12,6 +12,11 @@ class MCA(ca.CA):
     """
     Multiple Correspondence Analysis of categorical data: a CA of their one-hot encoding. Used by
     RuleTreeCluster for categorical data.
+
+    Parameters
+    ----------
+    n_components, n_iter, copy, check_input, random_state, engine
+        See CA (n_iter=10 by default).
     """
     def fit(self, X, y=None):
         """

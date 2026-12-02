@@ -39,23 +39,24 @@ def  df_correlation(DF_C,DF_INDEX):
     -------
     correlation : pandas.DataFrame
     """
-    if not isinstance(DF_C,(pd.DataFrame,pd.SparseDataFrame)):
-        DF_C=pd.DataFrame(DF_C)
-    if not isinstance(DF_INDEX,(pd.DataFrame,pd.SparseDataFrame)):
-        DF_INDEX=pd.DataFrame(DF_INDEX)		
+    if not isinstance(DF_C, pd.DataFrame):
+        DF_C = pd.DataFrame(DF_C)
+    if not isinstance(DF_INDEX, pd.DataFrame):
+        DF_INDEX = pd.DataFrame(DF_INDEX)
     _data={}
     for col in DF_C:
-        if isinstance(DF_C[col],pd.SparseSeries) :
-            _c= DF_C[col].values.to_dense()
-        else:
-            _c= DF_C[col].values
+        _c = _dense_values(DF_C[col])
         _embed_dict={}
         for index in  DF_INDEX:
-            if isinstance(DF_INDEX[index],pd.SparseSeries) :
-                _i= DF_INDEX[index].values.to_dense()
-            else:
-                _i= DF_INDEX[index].values
+            _i = _dense_values(DF_INDEX[index])
             _embed_dict[index]=_pearsonr(_c,_i)
         _data[col]=_embed_dict
             
     return pd.DataFrame(_data )    
+
+
+def _dense_values(series: pd.Series) -> np.ndarray:
+    """Values of a column as a dense numpy array, also for a sparse column."""
+    if isinstance(series.dtype, pd.SparseDtype):
+        return series.sparse.to_dense().to_numpy()
+    return series.to_numpy()

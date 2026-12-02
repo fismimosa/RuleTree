@@ -173,3 +173,23 @@ def test_fit_predict_passes_the_target(iris):
     X, y = iris
     labels = RuleTreeClusterClassifier(max_depth=2, random_state=0).fit_predict(X, y)
     assert set(labels.tolist()) <= set(y.tolist())
+
+
+def test_famd_fit_and_fit_transform_accept_the_same_inputs():
+    from RuleTree.utils import light_famd
+
+    X = np.empty((30, 2), dtype=object)
+    X[:, 0] = np.random.default_rng(0).normal(size=30)
+    X[:, 1] = np.where(np.arange(30) % 2 == 0, "a", "b")
+    light_famd.FAMD(n_components=2, random_state=0).fit(X)
+    assert light_famd.FAMD(n_components=2, random_state=0).fit_transform(X).shape == (30, 2)
+
+
+def test_column_correlation_with_sparse_columns():
+    import pandas as pd
+
+    from RuleTree.utils.light_famd.util import df_correlation
+
+    dense = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0]})
+    sparse = dense.astype(pd.SparseDtype(float, 0.0))
+    assert np.allclose(df_correlation(dense, sparse).to_numpy(), 1)
