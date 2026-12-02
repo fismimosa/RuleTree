@@ -152,3 +152,23 @@ def test_exceptions_ignore_warns_and_makes_a_leaf(iris, stump_selection):
     with pytest.warns(RuntimeWarning, match="broken stump"):
         model.set_params(exceptions="ignore").fit(X, y)
     assert model.root.is_leaf()
+
+
+def test_every_tree_exposes_exceptions():
+    import sklearn
+
+    from RuleTree import RuleTreeCluster, RuleTreeClusterClassifier, RuleTreeClusterRegressor, RuleTreeRegressor
+    from RuleTree.tree.RuleTreeXGBoostRegressor import RuleTreeXGBoostRegressor
+
+    for cls in (RuleTreeClassifier, RuleTreeRegressor, RuleTreeCluster, RuleTreeClusterClassifier,
+                RuleTreeClusterRegressor, RuleTreeXGBoostRegressor):
+        model = cls(exceptions="ignore")
+        assert sklearn.clone(model).get_params()["exceptions"] == "ignore", cls.__name__
+
+
+def test_tree_saved_without_exceptions_is_loaded_with_the_default(iris):
+    X, y = iris
+    saved = RuleTreeClassifier(max_depth=2, random_state=0).fit(X, y).to_dict()
+    del saved["args"]["exceptions"]  # as saved before the parameter was public
+    loaded = RuleTree.from_dict(saved)
+    assert loaded.exceptions == "raise"
