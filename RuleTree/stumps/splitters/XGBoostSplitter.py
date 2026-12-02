@@ -25,7 +25,7 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
     n_quantiles : int, default=32
         Number of thresholds tested with approximation='quantile'.
     min_cover : float, default=1
-        Minimum cover (number of instances) of each child.
+        Minimum cover of each child (number of instances, or sum of their sample weights).
     n_jobs : int, default=1
         Not used.
 
@@ -124,7 +124,9 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         categorical : list of int
             Indices of the categorical columns of X.
         sample_weight : numpy.ndarray of shape (n_samples,), default=None
-            Not used: the XGBoost gain counts the instances.
+            Sample weights of the instances in the node: the hessians of the squared loss, so the cover of a
+            node is the sum of its weights and its similarity is ``sum(w * residuals) ** 2 / (cover + lam)``.
+            If None, every instance has weight 1.
         check_input : bool, default=True
             Not used.
         context : RuleTree or None
@@ -153,7 +155,8 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         """
         check_one_target(y, self.__class__.__name__)
         cover_fn, sim_fn = self._get_cover_similarity_fun()
-        root_similarity = sim_fn(y, cover_fn(y), self.lam)
+        w = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
+        root_similarity = sim_fn(y, cover_fn(y, w), self.lam, w)
 
         # The result is the one of the exhaustive search: the first candidate, in the order of the features
         # and of their thresholds, with the highest gain. The gains of all the thresholds of a numerical
@@ -165,9 +168,9 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
             thresholds = self.get_threshold_values(X, feature_idx, categorical)
             if feature_idx in numerical and (cover_fn, sim_fn) == (xgboost_cover_regression,
                                                                    xgboost_similarity_score_regression):
-                gains = self._approximate_gains(X[:, feature_idx], y, thresholds, root_similarity)
+                gains = self._approximate_gains(X[:, feature_idx], y, w, thresholds, root_similarity)
             else:
-                gains = [self._gain(X, y, feature_idx, threshold, numerical, root_similarity)
+                gains = [self._gain(X, y, w, feature_idx, threshold, numerical, root_similarity)
                          for threshold in thresholds]
             candidates += [(feature_idx, threshold) for threshold in thresholds]
             approximate_gains = np.concatenate([approximate_gains, gains])
@@ -182,7 +185,7 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         best_gain, best_feature_idx, best_threshold = -np.inf, -1, -1
         for k in np.flatnonzero(close):
             feature_idx, threshold = candidates[k]
-            gain = self._gain(X, y, feature_idx, threshold, numerical, root_similarity)
+            gain = self._gain(X, y, w, feature_idx, threshold, numerical, root_similarity)
             if gain > best_gain:
                 best_gain, best_feature_idx, best_threshold = gain, feature_idx, threshold
         best_categorical = best_feature_idx in categorical
@@ -195,30 +198,31 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
 
         return self
 
-    def _gain(self, X, y, feature_idx, threshold, numerical, root_similarity):
-        """Gain of a candidate split, as the exhaustive search computes it."""
+    def _gain(self, X, y, w, feature_idx, threshold, numerical, root_similarity):
+        """Gain of a candidate split (w: sample weights), as the exhaustive search computes it."""
         cover_fn, sim_fn = self._get_cover_similarity_fun()
         cond_l = X[:, feature_idx] <= threshold if feature_idx in numerical else X[:, feature_idx] == threshold
-        cover_l, cover_r = cover_fn(y[cond_l]), cover_fn(y[~cond_l])
+        cover_l, cover_r = cover_fn(y[cond_l], w[cond_l]), cover_fn(y[~cond_l], w[~cond_l])
         if cover_l < self.min_cover or cover_r < self.min_cover:
             return -np.inf
-        return sim_fn(y[cond_l], cover_l, self.lam) + sim_fn(y[~cond_l], cover_r, self.lam) - root_similarity
+        return (sim_fn(y[cond_l], cover_l, self.lam, w[cond_l]) + sim_fn(y[~cond_l], cover_r, self.lam, w[~cond_l])
+                - root_similarity)
 
-    def _approximate_gains(self, x, y, thresholds, root_similarity) -> np.ndarray:
+    def _approximate_gains(self, x, y, w, thresholds, root_similarity) -> np.ndarray:
         """
-        Gains of all the thresholds of a numerical feature at once, from the cumulative sums of the
-        residuals sorted by the feature (regression similarity: sum ** 2 / (cover + lam)). They can differ
-        from the exact gains by the rounding of the sums.
+        Gains of all the thresholds of a numerical feature at once, from the cumulative sums of the weighted
+        residuals and of the weights (the covers) sorted by the feature (regression similarity:
+        sum ** 2 / (cover + lam)). They can differ from the exact gains by the rounding of the sums.
         """
         x = np.asarray(x, dtype=float)
         order = np.argsort(x, kind="stable")
         n_left = np.searchsorted(x[order], np.asarray(thresholds, dtype=float), side="right")
-        n_right = len(y) - n_left
-        cumulative = np.concatenate([[0.0], np.cumsum(y[order])])
-        sum_left = cumulative[n_left]
-        gains = sum_left ** 2 / (n_left + self.lam) + (cumulative[-1] - sum_left) ** 2 / (n_right + self.lam) \
-            - root_similarity
-        gains[(n_left < self.min_cover) | (n_right < self.min_cover)] = -np.inf
+        sums = np.concatenate([[0.0], np.cumsum(w[order] * y[order])])
+        covers = np.concatenate([[0.0], np.cumsum(w[order])])
+        sum_left, cover_left = sums[n_left], covers[n_left]
+        sum_right, cover_right = sums[-1] - sum_left, covers[-1] - cover_left
+        gains = sum_left ** 2 / (cover_left + self.lam) + sum_right ** 2 / (cover_right + self.lam) - root_similarity
+        gains[(cover_left < self.min_cover) | (cover_right < self.min_cover)] = -np.inf
         return gains
 
     def update_statistics(self, X, y, sample_weight=None, *, context, node_id, cache):
@@ -232,7 +236,7 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         y : numpy.ndarray of shape (n_samples,)
             Target of the instances in the node.
         sample_weight : numpy.ndarray of shape (n_samples,), default=None
-            Not used.
+            Sample weights of the instances in the node (see fit); if None, every instance has weight 1.
         context : RuleTree or None
             The tree, None outside a tree.
         node_id : str or None
@@ -243,12 +247,10 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         left = self.apply(X, context=context, node_id=node_id, cache=cache) == 1
 
         cover_fn, sim_fn = self._get_cover_similarity_fun()
+        w = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
 
-        root_cover = cover_fn(y)
-        self.root_similarity = sim_fn(y, root_cover, self.lam)
-        cover_l = cover_fn(y[left])
-        cover_r = cover_fn(y[~left])
-        self.similarity_l = xgboost_similarity_score_regression(y[left], cover_l, self.lam)
-        self.similarity_r = xgboost_similarity_score_regression(y[~left], cover_r, self.lam)
+        self.root_similarity = sim_fn(y, cover_fn(y, w), self.lam, w)
+        self.similarity_l = sim_fn(y[left], cover_fn(y[left], w[left]), self.lam, w[left])
+        self.similarity_r = sim_fn(y[~left], cover_fn(y[~left], w[~left]), self.lam, w[~left])
         self.gain = self.similarity_l + self.similarity_r - self.root_similarity
         self.gain_ = self.gain

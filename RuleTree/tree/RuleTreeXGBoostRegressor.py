@@ -21,7 +21,8 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
     XGBoostRegressor (fitted on the residuals).
 
     The splits maximize the XGBoost gain (see XGBoostStumpRegressor); after fit, the splits with a
-    gain lower than ``gamma`` are pruned and each leaf predicts ``sum(y) / (n + lam)``.
+    gain lower than ``gamma`` are pruned and each leaf predicts ``sum(w * y) / (sum(w) + lam)``, where w are the
+    sample weights (1 without them).
 
     Parameters
     ----------
@@ -34,7 +35,7 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
     max_depth : int, default=6
         Maximum depth of the tree.
     min_cover : float, default=1
-        Minimum cover (number of instances) of each child; used only when the tree builds its stump.
+        Minimum cover of each child (number of instances, or sum of their sample weights); used only when the tree builds its stump.
     n_jobs : int, default=1
         Passed to the stump built by the tree.
     base_stumps : XGBoostStumpRegressor or list, default=None
@@ -43,7 +44,7 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
         it is replaced by that stump, with a warning.
     max_leaf_nodes, min_samples_split, prune_useless_leaves, stump_selection, random_state, exceptions
         As in RuleTreeRegressor. leaf_prediction and target_weights are not used: the leaves predict
-        ``sum(y) / (n + lam)``.
+        ``sum(w * y) / (sum(w) + lam)``.
 
     Attributes
     ----------
@@ -115,11 +116,11 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
         if self._gamma_pruning(self.root).is_leaf():
             raise EmptyXGBTreeException('The value of gamma lead to an empty XGBoostTree.')
 
+        weights = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
         leafs = self.apply(X=X, X_ts=X_ts, X_img=X_img, X_txt=X_txt)
         for leaf in np.unique(leafs):
             cond = leafs == leaf
-            output_value = np.sum(y[cond])/(np.sum(cond) + self.lam)
-            self.get_node_by_id(leaf).prediction = output_value
+            self.get_node_by_id(leaf).prediction = np.dot(weights[cond], y[cond]) / (weights[cond].sum() + self.lam)
 
         return self
 
@@ -127,7 +128,8 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
         """As in RuleTreeRegressor, but the leaves predict the XGBoost output value, as in fit."""
         super()._update_node_statistics(node, data, y, idx)
         if node.is_leaf() and len(idx) > 0:
-            node.prediction = np.sum(y[idx]) / (len(idx) + self.lam)
+            weights = self._node_weights(idx)
+            node.prediction = np.dot(weights, y[idx]) / (weights.sum() + self.lam)
 
     def _gamma_pruning(self, node:RuleTreeNode):
         """Make a leaf of every node whose split has a gain lower than gamma."""

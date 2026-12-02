@@ -23,7 +23,7 @@ class XGBoostStumpRegressor(DecisionTreeStumpRegressor):
     n_quantiles : int, default=32
         Number of thresholds tested with approximation='quantile'.
     min_cover : float, default=1
-        Minimum cover (number of instances) of each child.
+        Minimum cover of each child (number of instances, or sum of their sample weights).
     n_jobs : int, default=1
         Not used.
 

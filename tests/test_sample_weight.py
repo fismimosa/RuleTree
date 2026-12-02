@@ -99,3 +99,20 @@ def test_splitter_with_categorical_features(splitter, task, numerical):
     assert (weighted.feature_, weighted.threshold_) == (reference.feature_, reference.threshold_)
     assert np.isclose(weighted.gain_, reference.gain_)
     assert np.allclose(weighted.impurity_, reference.impurity_)
+
+
+def test_xgboost_tree(diabetes):
+    """Weights as hessians: cover = sum of the weights, similarity and leaves with the weighted residuals."""
+    from RuleTree.stumps.regression import XGBoostStumpRegressor
+    from RuleTree.tree.RuleTreeXGBoostRegressor import RuleTreeXGBoostRegressor
+
+    X, y = diabetes
+    X, y = X[:150], y[:150] - y[:150].mean()
+
+    def tree():
+        return RuleTreeXGBoostRegressor(max_depth=3, lam=1, min_cover=2, base_stumps=XGBoostStumpRegressor(lam=1, min_cover=2))
+
+    weighted, reference = tree().fit(X, y, sample_weight=WEIGHTS), tree().fit(*repeated(X, y))
+    assert_same_nodes(weighted, reference)
+    assert np.allclose(weighted.predict(X), reference.predict(X))
+    assert np.isclose(weighted.root.stump.splitter_.gain, reference.root.stump.splitter_.gain)
