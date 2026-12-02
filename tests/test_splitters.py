@@ -332,3 +332,108 @@ def test_flat_matrix_invalid_class_weight():
     with pytest.raises(ValueError, match="class_weight"):
         FlatMatrixClassificationSplitter(class_weight="uniform").fit(
             X[:, :2].astype(float), y_clf, [0, 1], [], context=None, node_id=None, cache=None)
+
+
+def _reference_penalty(splitter, left, protected, categorical):
+    """The penalty of one candidate with the per-split functions of RuleTree.utils.fairness_metrics."""
+    from RuleTree.utils.fairness_metrics import (balance_metric, max_fairness_cost, privacy_metric,
+                                                 privacy_metric_all)
+
+    if splitter.penalty == "balance":
+        return 1 - balance_metric(left, protected)
+    if splitter.penalty == "mfc":
+        return max_fairness_cost(left, protected, splitter.ideal_distribution)
+    valid, k, l, t = privacy_metric(protected[:, None], left, 0, splitter.k_anonymity, splitter.l_diversity,
+                                    splitter.t_closeness, splitter.strict, [0] if categorical else [],
+                                    splitter.use_t)
+    if not valid:
+        return np.nan
+    t = t if splitter.use_t else splitter.t_closeness
+    return max(privacy_metric_all(k, splitter.k_anonymity, l, splitter.l_diversity, t, splitter.t_closeness))
+
+
+def _vectorized_penalties(splitter, X, protected, categorical, features, thresholds, is_categorical,
+                          sample_weight=None):
+    """The penalties of the FairSplitter: with penalization_weight=1 and relative gain 1, gain = 1 - penalty."""
+    splitter = sklearn.clone(splitter).set_params(penalization_weight=1)
+    splitter._protected, splitter._protected_categorical = protected, categorical
+    n = len(features)
+    gains = splitter._gains(1.0, np.zeros(n), np.zeros(n), np.ones(n), np.ones(n), X, None, features, thresholds,
+                            is_categorical, sample_weight)
+    return 1 - gains
+
+
+def _candidates(X):
+    from RuleTree.stumps.splitters import FlatMatrixRegressionSplitter
+
+    features, thresholds, is_categorical, _, n_left = FlatMatrixRegressionSplitter()._candidate_splits(
+        X, np.ones((len(X), 1)), list(range(X.shape[1])), [])
+    keep = (n_left > 0) & (n_left < len(X))
+    return features[keep], thresholds[keep], is_categorical[keep]
+
+
+FAIR_SETTINGS = [
+    dict(penalty="balance"),
+    dict(penalty="mfc", ideal_distribution={0: .2, 1: .3, 2: .5}),
+    dict(penalty="privacy"),
+    dict(penalty="privacy", strict=False),
+    dict(penalty="privacy", strict=False, use_t=False, k_anonymity=0.2, l_diversity=3),
+    dict(penalty="privacy", strict=False, t_closeness=0.05),
+    dict(penalty="privacy", strict=False, k_anonymity=1, l_diversity=1, t_closeness=0.0),  # only t counts
+]
+
+
+@pytest.mark.parametrize("settings", FAIR_SETTINGS)
+@pytest.mark.parametrize("categorical", [True, False])
+def test_fair_penalties_as_the_per_split_functions(settings, categorical):
+    """The penalties of all the candidates together are the ones computed split by split."""
+    from RuleTree.stumps.splitters import candidate_mask
+
+    rng = np.random.default_rng(0)
+    X = np.round(rng.normal(size=(80, 3)), 1)
+    protected = rng.integers(0, 3, size=80).astype(float)
+    if not categorical and settings["penalty"] == "privacy":  # t-closeness on a histogram
+        protected = np.round(rng.normal(size=80), 2)
+    features, thresholds, is_categorical = _candidates(X)
+
+    splitter = FairSplitter(**settings)
+    expected = [_reference_penalty(splitter, left, protected, categorical)
+                for left in candidate_mask(X, features, thresholds, is_categorical).T]
+    actual = _vectorized_penalties(splitter, X, protected, categorical, features, thresholds, is_categorical)
+    assert np.allclose(actual, expected, equal_nan=True)
+
+
+@pytest.mark.parametrize("settings", FAIR_SETTINGS)
+def test_fair_penalties_with_sample_weight_as_repeated_instances(settings):
+    """An integer sample weight counts as the instance repeated that many times."""
+    from RuleTree.stumps.splitters import candidate_mask
+
+    rng = np.random.default_rng(1)
+    X = np.round(rng.normal(size=(60, 2)), 1)
+    protected = rng.integers(0, 3, size=60).astype(float)
+    weights = rng.integers(1, 4, size=60)
+    features, thresholds, is_categorical = _candidates(X)
+    X_repeated, protected_repeated = np.repeat(X, weights, axis=0), np.repeat(protected, weights)
+
+    splitter = FairSplitter(**settings)
+    expected = [_reference_penalty(splitter, left, protected_repeated, True)
+                for left in candidate_mask(X_repeated, features, thresholds, is_categorical).T]
+    actual = _vectorized_penalties(splitter, X, protected, True, features, thresholds, is_categorical,
+                                   weights.astype(float))
+    assert np.allclose(actual, expected, equal_nan=True)
+
+
+def test_candidate_sums_as_the_mask():
+    from RuleTree.stumps.splitters import candidate_mask, candidate_sums
+
+    rng = np.random.default_rng(0)
+    X = np.empty((50, 2), dtype=object)
+    X[:, 0] = np.where(rng.random(50) < .1, np.nan, np.round(rng.normal(size=50), 1))  # with missing values
+    X[:, 1] = rng.choice(["a", "b", "c"], size=50)
+    features = np.array([0, 0, 0, 1, 1])
+    thresholds = np.array([-0.5, 0.0, 0.7, "a", "c"], dtype=object)
+    is_categorical = np.array([False, False, False, True, True])
+    values = rng.normal(size=(50, 3))
+
+    expected = candidate_mask(X, features, thresholds, is_categorical).T.astype(float) @ values
+    assert np.allclose(candidate_sums(X, features, thresholds, is_categorical, values), expected)

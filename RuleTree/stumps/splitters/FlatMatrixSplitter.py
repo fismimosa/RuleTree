@@ -43,7 +43,8 @@ class FlatMatrixSplitter(RuleTreeBaseSplitter, ABC):
         and sample_weight are the ones of the node. X is the matrix of the transformer of the stump, so
         with a transformer other than MatrixTransformer it may not contain the original columns.
         A gain of -inf or nan discards a candidate. :func:`candidate_mask` builds the mask of the candidates,
-        for the functions that need it. To save a tree, the function must be importable, not a lambda.
+        for the functions that need it; :func:`candidate_sums` sums values over the left child of every
+        candidate without the mask, much faster on large nodes. To save a tree, the function must be importable, not a lambda.
 
     Attributes
     ----------
@@ -347,3 +348,57 @@ def candidate_mask(X, features, thresholds, is_categorical) -> np.ndarray:
                 left[:, columns] = X[:, feature, None].astype(float) <= thresholds[columns].astype(float)
 
     return left
+
+
+def candidate_sums(X, features, thresholds, is_categorical, values) -> np.ndarray:
+    """
+    Sums of ``values`` over the instances that go to the left child of each candidate split, e.g. the
+    number of instances of each group in the left child. Unlike :func:`candidate_mask`, it does not build
+    the mask of the candidates: it uses cumulative sums along each sorted numerical feature and sums by
+    value along each categorical feature, so time and memory grow with n_samples + n_candidates. The
+    sums of the right child are ``values.sum(axis=0)`` minus the ones of the left child.
+
+    Parameters
+    ----------
+    X : numpy.ndarray of shape (n_samples, n_features)
+        Feature matrix.
+    features : numpy.ndarray of int of shape (n_candidates,)
+        Column of each candidate.
+    thresholds : numpy.ndarray of shape (n_candidates,)
+        Threshold or value of each candidate.
+    is_categorical : numpy.ndarray of bool of shape (n_candidates,)
+        Whether each candidate is categorical.
+    values : numpy.ndarray of shape (n_samples,) or (n_samples, n_values)
+        Values of each instance.
+
+    Returns
+    -------
+    sums : numpy.ndarray of shape (n_candidates, n_values)
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> X = np.array([[1.0], [2.0], [3.0]])
+    >>> candidate_sums(X, np.array([0, 0]), np.array([1.5, 2.5]), np.array([False, False]), [10, 20, 30])
+    array([[10.],
+           [30.]])
+    """
+    values = np.asarray(values, dtype=float).reshape(len(X), -1)
+    sums = np.zeros((len(features), values.shape[1]))
+    for categorical in (False, True):
+        for feature in np.unique(features[is_categorical == categorical]):
+            columns = np.flatnonzero((features == feature) & (is_categorical == categorical))
+            if categorical:  # x == value goes left: the sums by value
+                levels, inverse = np.unique(X[:, feature], return_inverse=True)
+                by_level = np.zeros((len(levels), values.shape[1]))
+                np.add.at(by_level, inverse.ravel(), values)
+                position = {level: i for i, level in enumerate(levels)}
+                sums[columns] = by_level[[position[value] for value in thresholds[columns]]]
+            else:  # x <= threshold goes left: the cumulative sums along the sorted feature (missing values last)
+                x = X[:, feature].astype(float)
+                order = np.argsort(x, kind="stable")
+                cumulative = np.vstack([np.zeros((1, values.shape[1])), np.cumsum(values[order], axis=0)])
+                n_left = np.searchsorted(x[order], thresholds[columns].astype(float), side="right")
+                sums[columns] = cumulative[n_left]
+
+    return sums

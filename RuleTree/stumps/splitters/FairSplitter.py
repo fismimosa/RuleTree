@@ -5,8 +5,7 @@ from typing import Union
 import numpy as np
 
 from RuleTree.stumps.splitters.FlatMatrixRegressionSplitter import FlatMatrixRegressionSplitter
-from RuleTree.stumps.splitters.FlatMatrixSplitter import candidate_mask
-from RuleTree.utils.fairness_metrics import balance_metric, max_fairness_cost, privacy_metric, privacy_metric_all
+from RuleTree.stumps.splitters.FlatMatrixSplitter import candidate_sums
 from RuleTree.utils.impurity import information_gain
 
 
@@ -87,7 +86,9 @@ class FairSplitter(FlatMatrixRegressionSplitter):
 
     Notes
     -----
-    The sample weights are used by the impurity, not by the fairness penalties, which count the instances.
+    The penalties of all the candidates are computed together from the (weighted) number of instances of
+    each value of the sensitive attribute in each child (see :func:`candidate_sums`): with sample weights,
+    every count is a sum of weights, as if an instance of weight 2 appeared twice.
 
     See Also
     --------
@@ -177,10 +178,11 @@ class FairSplitter(FlatMatrixRegressionSplitter):
 
         if X_original is None:
             excluded = {column}
-            self._protected_categorical = column in set(categorical)
         else:  # the columns of X that are the sensitive attribute (all of them with MatrixTransformer)
             excluded = {feature for feature in numerical if _same_values(X[:, feature], self._protected)}
-            self._protected_categorical = False  # decided from the values by compute_t_closeness
+        # t-closeness compares categories, or the histograms of a numerical attribute
+        self._protected_categorical = (X_original is None and column in set(categorical)) or not _is_numeric(
+            self._protected)
         try:
             return super().fit(X, y, [feature for feature in numerical if feature not in excluded], [],
                                sample_weight, check_input, context=context, node_id=node_id, cache=cache,
@@ -194,25 +196,119 @@ class FairSplitter(FlatMatrixRegressionSplitter):
         gains = information_gain(impurity, impurity_left, impurity_right, weight_left, weight_right) / impurity
         if self.penalization_weight == 0:
             return gains
-        left = candidate_mask(X, features, thresholds, is_categorical)
-        penalties = np.array([self._penalty(left[:, candidate]) for candidate in range(left.shape[1])], dtype=float)
+
+        weights = np.ones(len(X)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
+        groups, counts = self._child_counts(X, features, thresholds, is_categorical, weights,
+                                            np.unique(self._protected, return_inverse=True))
+        if self.penalty == "balance":
+            penalties = _balance_penalty(counts)
+        elif self.penalty == "mfc":
+            ideal = np.array([self.ideal_distribution[group] for group in groups], dtype=float)
+            penalties = _mfc_penalty(counts, ideal)
+        else:
+            if self._protected_categorical:
+                bins, positions = counts, None
+            else:
+                positions, bins = self._child_counts(X, features, thresholds, is_categorical, weights,
+                                                     _histogram_bins(self._protected))
+            penalties = self._privacy_penalty(counts, bins, positions)
         return gains * (1 - penalties * self.penalization_weight)  # nan: a split discarded
 
-    def _penalty(self, left) -> float:
-        """Unfairness of the split of the node into left and right, nan if it violates the privacy constraints."""
-        protected = self._protected
-        if self.penalty == "balance":
-            return 1 - balance_metric(left, protected)
-        if self.penalty == "mfc":
-            return max_fairness_cost(left, protected, self.ideal_distribution)
+    @staticmethod
+    def _child_counts(X, features, thresholds, is_categorical, weights, encoding):
+        """
+        Weighted number of instances of each group in the two children of each candidate.
 
-        can_split, k, l, t = privacy_metric(protected[:, None], left, 0, self.k_anonymity, self.l_diversity,
-                                            self.t_closeness, self.strict,
-                                            [0] if self._protected_categorical else [], self.use_t)
-        if not can_split:
-            return np.nan
-        t = t if self.use_t else self.t_closeness
-        return float(np.max(privacy_metric_all(k, self.k_anonymity, l, self.l_diversity, t, self.t_closeness)))
+        ``encoding`` is ``(groups, group of each instance)``; the result is ``(groups, counts)``, where counts
+        has shape (n_candidates, 2, n_groups): left child, then right child.
+        """
+        groups, group_of = encoding
+        one_hot = np.zeros((len(weights), len(groups)))
+        one_hot[np.arange(len(weights)), np.ravel(group_of)] = weights
+        left = candidate_sums(X, features, thresholds, is_categorical, one_hot)
+        return groups, np.stack([left, one_hot.sum(axis=0) - left], axis=1)
+
+    def _privacy_penalty(self, counts, bins, positions=None):
+        """
+        Privacy penalty of each candidate: the largest violation of k-anonymity, l-diversity and t-closeness
+        (0 if all are satisfied), nan if strict and a constraint is violated. ``counts`` are the counts of the
+        values of the sensitive attribute, ``bins`` the ones of the groups compared by t-closeness: the
+        categories, or the histogram bins at ``positions`` (see :func:`_histogram_bins`).
+        """
+        present = counts > 0
+        k = np.where(present, counts, np.inf).min(axis=2)  # the rarest value of each child
+        if isinstance(self.k_anonymity, float):
+            k = k / counts.sum(axis=2)
+        k, l = k.min(axis=1), present.sum(axis=2).min(axis=1)
+        t = _distribution_distance(bins, positions) if self.use_t else np.zeros(len(k))
+
+        violated = (k < self.k_anonymity) | (l < self.l_diversity) | (t > self.t_closeness)
+        penalty = np.max([np.where(k >= self.k_anonymity, 0, (self.k_anonymity - k) / self.k_anonymity),
+                          np.where(l >= self.l_diversity, 0, (self.l_diversity - l) / self.l_diversity),
+                          np.where(t <= self.t_closeness, 0, t)], axis=0)
+        return np.where(self.strict & violated, np.nan, penalty)
+
+
+def _proportions(counts):
+    """Proportion of each group in each child, and in the node (the two children together)."""
+    node = counts.sum(axis=1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return counts / counts.sum(axis=2, keepdims=True), node / node.sum(axis=2, keepdims=True)
+
+
+def _balance_penalty(counts):
+    """1 - balance of each candidate (see RuleTree.utils.fairness_metrics.balance_metric)."""
+    child, node = _proportions(counts)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(child > 0, np.minimum(node / child, child / node), 0)
+    return 1 - ratio.min(axis=(1, 2))
+
+
+def _mfc_penalty(counts, ideal):
+    """Maximum fairness cost of each candidate (see RuleTree.utils.fairness_metrics.max_fairness_cost)."""
+    child, _ = _proportions(counts)
+    return (np.abs(child - ideal).sum(axis=2) / counts.shape[2]).max(axis=1)
+
+
+def _distribution_distance(counts, positions=None):
+    """
+    t of each candidate: the largest distance, over the two children, between the distribution of the groups
+    in the child and in the node. With ``positions`` (ordered groups, e.g. histogram bins at those positions in
+    [0, 1]), the Earth Mover's Distance: the differences of the cumulative distributions times the gaps between
+    consecutive groups. Otherwise the total variation distance.
+    """
+    child, node = _proportions(counts)
+    if positions is None:
+        distance = np.abs(child - node).sum(axis=2) / 2
+    else:
+        distance = (np.abs(np.cumsum(child - node, axis=2))[:, :, :-1] * np.diff(positions)).sum(axis=2)
+    return distance.max(axis=1)
+
+
+def _histogram_bins(values):
+    """
+    ``(positions, bin of each value)`` for t-closeness of a numerical attribute: max(3, sqrt(n)) uniform bins
+    between the minimum and the maximum, as numpy.histogram. Only the bins with values are kept, with their
+    positions in [0, 1] (bin index / (n_bins - 1)), so that a few distinct values need a few groups.
+    """
+    values = values.astype(float)
+    low, high = np.nanmin(values), np.nanmax(values)
+    if low == high:
+        return np.zeros(1), np.zeros(len(values), dtype=int)
+    n_bins = max(3, int(len(values) ** .5))
+    edges = np.linspace(low, high, n_bins + 1)
+    bins = np.clip(np.searchsorted(edges, values, side="right") - 1, 0, n_bins - 1)
+    occupied, bin_of = np.unique(bins, return_inverse=True)
+    return occupied / (n_bins - 1), bin_of
+
+
+def _is_numeric(values) -> bool:
+    """Whether all the values can be converted to float."""
+    try:
+        np.asarray(values).astype(float)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _same_values(a: np.ndarray, b: np.ndarray) -> bool:

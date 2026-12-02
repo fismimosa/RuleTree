@@ -29,4 +29,5 @@ Functions
    :nosignatures:
 
    candidate_mask
+   candidate_sums
    information_gain

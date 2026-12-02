@@ -242,6 +242,38 @@ function can call ``candidate_mask`` on subsets of the candidates (e.g.
 ``candidate_mask(X, features[block], thresholds[block], is_categorical[block])``) to process them in
 blocks.
 
+When the gain needs only sums over the instances of the children (here, the number of instances of
+each class), :func:`~RuleTree.stumps.splitters.candidate_sums` computes them for all the candidates
+without the mask, with cumulative sums along the sorted features: time and memory grow with the
+instances plus the candidates, not with their product. The same gain:
+
+.. code-block:: python
+
+   from RuleTree.stumps.splitters import candidate_sums
+
+
+   def all_classes_gain_sums(impurity, impurity_left, impurity_right, weight_left, weight_right, X, y,
+                             features, thresholds, is_categorical, sample_weight=None):
+       gains = information_gain(impurity, impurity_left, impurity_right, weight_left, weight_right)
+       one_hot = (y[:, None] == np.unique(y)).astype(float)  # one column per class
+       share_left = candidate_sums(X, features, thresholds, is_categorical, one_hot) / one_hot.sum(axis=0)
+       gains[((share_left < 0.1) | (share_left > 0.9)).any(axis=1)] = -np.inf
+       return gains
+
+
+   stump = Stump(MatrixTransformer(), FlatMatrixClassificationSplitter(gain_function=all_classes_gain_sums))
+   model = RuleTreeClassifier(max_depth=1, random_state=0, base_stumps=stump).fit(X, y)
+
+   print(model.get_rules()["textual_rule"])
+
+.. code-block:: text
+   :caption: Output
+
+   X_1 <= 3.15
+
+The fair splitter computes its penalties in this way, from the number of instances of each group of
+the sensitive attribute in the children.
+
 
 Saving the trees
 ----------------
