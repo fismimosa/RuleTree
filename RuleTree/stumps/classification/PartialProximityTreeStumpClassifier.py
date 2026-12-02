@@ -26,8 +26,9 @@ class PartialProximityTreeStumpClassifier(PartialProximityTreeStump, PartialPivo
         Number (int) or fraction (float) of the instances of the node used to select the pivots.
     n_features_strategy : int, float, tuple or str, default=2
         Number of features of each partial pivot: an int, a fraction of the features (float), a range
-        ``(min, max)``, or chosen from the feature importances of a random forest ('elbow', 'drop',
-        'new') or iteratively with depth-1 trees ('iterative').
+        ``(min, max)`` with max excluded, or chosen from the feature importances of a random forest
+        ('elbow', 'drop', 'new') or iteratively with depth-1 trees ('iterative'). The numbers are clipped
+        to the number of features (the default 2 uses 1 feature with one-feature data).
     selection : {'random', 'cluster', 'all'}, default='random'
         How the pivots are selected among the candidates: at random, the instances closest to the
         k-means centroids, or all of them.

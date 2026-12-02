@@ -3,6 +3,7 @@ TabularShapelets: the transform of tabular data into distances from partial pivo
 partial-pivot stumps.
 """
 
+import numbers
 import os
 import random
 from itertools import combinations
@@ -33,11 +34,14 @@ class TabularShapelets(TransformerMixin):
     n_shapelets : int or numpy.inf, default=100
         Number of partial pivots (numpy.inf with selection='all').
     n_ts_for_selection : int, float or numpy.inf, default=numpy.inf
-        Number (int) or fraction (float) of the training instances used to select the pivots.
+        Number (int) or fraction (float) of the training instances used to select the pivots:
+        numpy.inf, like 1.0, uses all of them (while the int 1 uses one instance).
     n_features_strategy : int, float, tuple or str, default=2
         Number of features of the pivots: an int, a fraction of the features (float), a range
-        ``(min, max)`` (tuple), or chosen from the feature importances of a random forest ('elbow',
-        'drop', 'new') or iteratively with depth-1 trees ('iterative').
+        ``(min, max)`` with max excluded (tuple), or chosen from the feature importances of a random
+        forest ('elbow', 'drop', 'new'; 'new' is the same as 'elbow') or iteratively with depth-1 trees
+        ('iterative'); the strategies by name require y. The numbers are clipped to the number of
+        features, so the default 2 uses 1 feature with one-feature data.
     selection : {'random', 'cluster', 'all'}, default='random'
         How the pivots are selected among the candidates: at random (stratified by number of
         features), the instances closest to k-means centroids, or all of them.
@@ -46,8 +50,9 @@ class TabularShapelets(TransformerMixin):
     use_combination : bool, default=True
         With the strategies based on feature importances, whether to use all the combinations of the
         important features or only the set of all of them.
-    random_state : int, default=42
-        Seed of the random choices.
+    random_state : int or None, default=42
+        Seed of the random choices; None is not reproducible. fit also seeds the global random
+        generators of numpy and of the random module.
     n_jobs : int, default=1
         Number of threads used to compute the distances (-1: all the CPUs).
 
@@ -73,7 +78,7 @@ class TabularShapelets(TransformerMixin):
     def __init__(self,
                  n_shapelets=100,
                  n_ts_for_selection=np.inf,  #int, inf
-                 n_features_strategy=2, #tuple, float, int, 'elbow', 'drop', 'new', 'all'
+                 n_features_strategy=2, #tuple, float, int, 'elbow', 'drop', 'new', 'iterative'
                  selection='random',  #random, cluster, all
                  distance='euclidean',
                  use_combination=True,
@@ -128,7 +133,8 @@ class TabularShapelets(TransformerMixin):
             Training tabular data.
 
         y : array-like of shape (n_samples,), default=None
-            Target values for supervised learning.
+            Target values for supervised learning; required by the strategies 'elbow', 'drop', 'new'
+            and 'iterative' of n_features_strategy.
 
         **fit_params : dict
             Additional parameters passed to selection methods.
@@ -137,7 +143,14 @@ class TabularShapelets(TransformerMixin):
         -------
         self : TabularShapelets
             Returns self.
+
+        Raises
+        ------
+        ValueError
+            If n_features_strategy is not valid, or y is None with a strategy that needs it.
         """
+        if self.n_features_strategy in ('elbow', 'drop', 'new', 'iterative') and y is None:
+            raise ValueError(f"n_features_strategy={self.n_features_strategy!r} requires y")
         # as in Shapelets.fit: the selection also uses numpy's global random generator
         random.seed(self.random_state)
         np.random.seed(self.random_state)
@@ -148,7 +161,7 @@ class TabularShapelets(TransformerMixin):
 
         sub_idx = np.random.choice(X.shape[0], min(n_ts_for_selection, X.shape[0]), replace=False)
         X_sub = X[sub_idx]
-        y_sub = y[sub_idx]
+        y_sub = None if y is None else np.asarray(y)[sub_idx]
 
         self.subsequences_index = self._selectable_features(X_sub, y_sub)
         if self.selection == 'random':
@@ -292,7 +305,7 @@ class TabularShapelets(TransformerMixin):
         ]
 
         if len(res_data) == 0:
-            print()
+            raise ValueError("No subset of features to build the partial pivots from")
 
         return np.vstack(res_data)
 
@@ -425,19 +438,29 @@ class TabularShapelets(TransformerMixin):
         max_n_features : int
             Excluded.
         """
-        max_n_features = X.shape[1]
-        min_n_features = 1
-        if type(self.n_features_strategy) is tuple and len(self.n_features_strategy) == 2:
-            min_n_features = self.n_features_strategy[0]
-            max_n_features = self.n_features_strategy[1]
-        elif type(self.n_features_strategy) is float:
-            min_n_features = int(max_n_features * self.n_features_strategy)
+        n_features = X.shape[1]
+        strategy = self.n_features_strategy
+        if isinstance(strategy, str):
+            if strategy not in ('elbow', 'drop', 'new', 'iterative'):
+                raise ValueError(f"Unknown n_features_strategy {strategy!r}: use an int, a float, a tuple "
+                                 f"(min, max), 'elbow', 'drop', 'new' or 'iterative'")
+            return 1, n_features
+        if isinstance(strategy, (tuple, list)) and len(strategy) == 2:
+            min_n_features = max(1, int(strategy[0]))
+            max_n_features = min(n_features + 1, int(strategy[1]))
+        elif isinstance(strategy, numbers.Integral) and not isinstance(strategy, bool):
+            min_n_features = min(max(1, int(strategy)), n_features)
             max_n_features = min_n_features + 1
-        elif type(self.n_features_strategy) is int:
-            min_n_features = self.n_features_strategy
+        elif isinstance(strategy, numbers.Real):
+            min_n_features = min(max(1, int(n_features * strategy)), n_features)
             max_n_features = min_n_features + 1
+        else:
+            raise ValueError(f"n_features_strategy must be an int, a float, a tuple (min, max) or a name, "
+                             f"got {strategy!r}")
 
-        assert min_n_features < max_n_features
+        if min_n_features >= max_n_features:
+            raise ValueError(f"n_features_strategy={strategy!r} gives no number of features for data with "
+                             f"{n_features} features")
 
         return min_n_features, max_n_features
 

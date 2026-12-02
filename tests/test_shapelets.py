@@ -90,3 +90,26 @@ def test_mutual_information_selects_informative_shapelets(selection, task):
                           mi_n_neighbors=10, random_state=0, **kwargs).fit(X, target)
 
     assert np.all(shapelets.shapelets.max(axis=(1, 2)) > 1)  # both contain (part of) the bump
+
+
+def test_cosine_distance():
+    from RuleTree.utils.shapelet_transform.matrix_to_vector_distances import cosine
+
+    matrix = np.array([[0, 1, 0], [0, 0, 0], [2, 2, 0]], dtype=float)
+    assert np.allclose(cosine(matrix, np.array([1, 1, 0.])), [1 - 1 / np.sqrt(2), 0, 0])
+
+
+def test_tabular_shapelets_defaults_without_target_and_with_one_feature():
+    from RuleTree.utils.shapelet_transform.TabularShapelets import TabularShapelets
+
+    X = np.random.default_rng(0).normal(size=(40, 1))
+    assert TabularShapelets(n_shapelets=3).fit(X).shapelets.shape == (3, 1)
+
+
+@pytest.mark.parametrize("strategy, message", [("all", "Unknown n_features_strategy"), ("elbow", "requires y")])
+def test_tabular_shapelets_invalid_strategy(strategy, message):
+    from RuleTree.utils.shapelet_transform.TabularShapelets import TabularShapelets
+
+    X = np.random.default_rng(0).normal(size=(40, 4))
+    with pytest.raises(ValueError, match=message):
+        TabularShapelets(n_shapelets=3, n_features_strategy=strategy).fit(X)

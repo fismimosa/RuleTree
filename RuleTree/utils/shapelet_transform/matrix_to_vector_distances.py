@@ -76,8 +76,7 @@ def cosine(matrix, vector):
     """
     Calculate the cosine distance between each row in a matrix and a vector.
     
-    Note: This function handles potential numerical issues by returning 0 for any
-    NaN values that might occur during calculation.
+    Note: the distance is 0 when a row or the vector is all zeros (the cosine is not defined).
     
     Parameters
     ----------
@@ -92,14 +91,14 @@ def cosine(matrix, vector):
         A 1D array containing the cosine distance between each row of the matrix and the vector
     """
     res = np.zeros(matrix.shape[0])
+    vector_norm = np.linalg.norm(vector)
 
-    for i in matrix.shape[0]:
-        try:
-            res[i] = 1 - np.dot(matrix[i], vector) / np.linalg.norm(matrix[i]) * np.linalg.norm(vector)
-        except Exception:
-            res[i] = np.nan
+    for i in range(matrix.shape[0]):
+        norms = np.linalg.norm(matrix[i]) * vector_norm
+        if norms > 0:
+            res[i] = 1 - np.dot(matrix[i], vector) / norms  # 0 (as nan_to_num) if a vector is zero
 
-    return np.nan_to_num(res)
+    return res
 
 
 if __name__ == "__main__":
