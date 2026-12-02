@@ -68,3 +68,34 @@ def test_weighted_median():
     values = RNG.normal(size=30)
     for weights in (RNG.integers(1, 4, size=30), np.ones(30, dtype=int)):
         assert weighted_median(values, weights) == np.median(np.repeat(values, weights))
+
+
+def _mixed_data(n=150):
+    rng = np.random.default_rng(1)
+    color = rng.choice(["red", "green", "blue"], size=n)
+    X = np.empty((n, 2), dtype=object)
+    X[:, 0], X[:, 1] = color, np.round(rng.normal(size=n), 1)
+    y_reg = np.where(color == "red", 3.0, 1.0) + np.abs(X[:, 1].astype(float)) + rng.random(n)  # positive (poisson)
+    y_clf = (y_reg > 2).astype(int)
+    return X, y_clf, y_reg
+
+
+@pytest.mark.parametrize("splitter, task", [
+    ("ClassificationSplitter()", "clf"), ("ClassificationSplitter(criterion='entropy')", "clf"),
+    ("RegressionSplitter()", "reg"), ("RegressionSplitter(criterion='absolute_error')", "reg"),
+    ("RegressionSplitter(criterion='poisson')", "reg"),
+])
+@pytest.mark.parametrize("numerical", [[], [1]])
+def test_splitter_with_categorical_features(splitter, task, numerical):
+    """The categorical splits (alone, or against the numerical ones) use the weights."""
+    from RuleTree.stumps.splitters import ClassificationSplitter, RegressionSplitter  # noqa: F401
+
+    X, y_clf, y_reg = _mixed_data()
+    y = y_clf if task == "clf" else y_reg
+    weighted = eval(splitter).fit(X, y, numerical, [0], WEIGHTS.astype(float), context=None, node_id=None,
+                                  cache=None)
+    reference = eval(splitter).fit(*repeated(X, y), numerical, [0], context=None, node_id=None, cache=None)
+
+    assert (weighted.feature_, weighted.threshold_) == (reference.feature_, reference.threshold_)
+    assert np.isclose(weighted.gain_, reference.gain_)
+    assert np.allclose(weighted.impurity_, reference.impurity_)

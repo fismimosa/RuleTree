@@ -59,7 +59,7 @@ class ClassificationSplitter(DecisionTreeSplitter):
 
     Notes
     -----
-    The categorical splits do not use ``sample_weight`` and ignore ``min_samples_leaf``.
+    The categorical splits ignore ``min_samples_leaf``.
     On a binary feature, the threshold is halfway between its two values; the categorical values that
     would leave a child empty are not tested.
 

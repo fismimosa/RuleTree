@@ -22,8 +22,8 @@ class RegressionSplitter(DecisionTreeSplitter):
     ----------
     criterion : {'squared_error', 'friedman_mse', 'absolute_error', 'poisson'} or callable, default='squared_error'
         Impurity measure ('friedman_mse' chooses the numerical splits as scikit-learn; its impurity is the
-        squared error). The sample weights are not used by the impurity of the nodes. A callable ``f(y_true, y_pred) -> float`` (e.g. a scikit-learn metric) is
-        supported only for categorical features.
+        squared error). A callable ``f(y_true, y_pred, sample_weight) -> float`` (e.g. a scikit-learn metric)
+        is supported only for categorical features.
     min_samples_leaf : int or float, default=1
         Minimum number of instances in each child (a fraction of the instances of the node if
         float). Applies to the numerical features.
@@ -58,7 +58,7 @@ class RegressionSplitter(DecisionTreeSplitter):
 
     Notes
     -----
-    The categorical splits do not use ``sample_weight`` and ignore ``min_samples_leaf``.
+    The categorical splits ignore ``min_samples_leaf``.
     On a binary feature, the threshold is halfway between its two values; the categorical values that
     would leave a child empty are not tested.
 
@@ -86,18 +86,22 @@ class RegressionSplitter(DecisionTreeSplitter):
                          min_impurity_decrease)
 
     def _impurities(self, y, left, sample_weight=None):
-        """Impurity of the node and of the two children (see :meth:`_impurity`)."""
-        return [self._impurity(y), self._impurity(y[left]), self._impurity(y[~left])]
+        """Impurity of the node and of the two children, with the sample weights (see :meth:`_impurity`)."""
+        weights = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
+        return [self._impurity(y, weights), self._impurity(y[left], weights[left]),
+                self._impurity(y[~left], weights[~left])]
 
-    def _impurity(self, y) -> float:
+    def _impurity(self, y, weights) -> float:
         """
-        Impurity of a node, 0 if empty: with several targets, the average over the targets. With
-        'absolute_error' or a callable, ``f(y_true, y_pred)`` with each target predicted with its mean.
+        Impurity of a node with the weights of its instances, 0 if empty: with several targets, the average
+        over the targets. With 'absolute_error' or a callable, ``f(y_true, y_pred, sample_weight=weights)``
+        with each target predicted with its weighted mean.
         """
         if len(y) == 0:
             return 0
         if self.criterion == "absolute_error" or callable(self.criterion):
             impurity = mean_absolute_error if self.criterion == "absolute_error" else self.criterion
-            return impurity(y_true=y, y_pred=np.broadcast_to(np.mean(y, axis=0), y.shape))
-        return float(np.mean([regression_impurity(regression_statistics(target, self.criterion).sum(axis=0),
+            y_pred = np.broadcast_to(np.average(y, axis=0, weights=weights), y.shape)
+            return impurity(y_true=y, y_pred=y_pred, sample_weight=weights)
+        return float(np.mean([regression_impurity(regression_statistics(target, self.criterion, weights).sum(axis=0),
                                                   self.criterion) for target in y.reshape(len(y), -1).T]))

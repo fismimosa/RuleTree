@@ -56,7 +56,7 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
 
     Notes
     -----
-    The categorical splits do not use ``sample_weight`` and ignore ``min_samples_leaf``.
+    The categorical splits ignore ``min_samples_leaf``.
     """
 
     # scikit-learn tree (DecisionTreeClassifier or DecisionTreeRegressor) that splits the numerical features
@@ -159,7 +159,7 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
                 self.gain_ = tree_gain(tree)
                 self.impurity_ = self._impurities(y, X[:, self.feature_] <= self.threshold_, sample_weight)
 
-        self._fit_categorical(X, y, categorical)
+        self._fit_categorical(X, y, categorical, sample_weight)
 
         if self.feature_ is None:
             raise NoSplitFoundWarning(f"No split found for X {X.shape} and y {np.unique(y)}")
@@ -171,9 +171,13 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
 
         return self
 
-    def _fit_categorical(self, X, y, categorical):
-        """Test each value of each categorical feature and keep the split if its gain is higher than gain_."""
+    def _fit_categorical(self, X, y, categorical, sample_weight=None):
+        """
+        Test each value of each categorical feature and keep the split if its gain (with the sample weights)
+        is higher than gain_.
+        """
         len_x = len(X)
+        weights = np.ones(len_x) if sample_weight is None else np.asarray(sample_weight, dtype=float)
         for i in categorical:
             for value in np.unique(X[:, i]):
                 X_split = X[:, i] == value
@@ -181,8 +185,8 @@ class DecisionTreeSplitter(RuleTreeBaseSplitter, ABC):
                 if len_left == 0 or len_left == len_x:  # degenerate split, one side would be empty
                     continue
 
-                impurity = self._impurities(y, X_split)
-                info_gain = information_gain(*impurity, len_left, len_x - len_left)
+                impurity = self._impurities(y, X_split, sample_weight)
+                info_gain = information_gain(*impurity, weights[X_split].sum(), weights[~X_split].sum())
 
                 if info_gain > self.gain_:
                     self.gain_ = info_gain
