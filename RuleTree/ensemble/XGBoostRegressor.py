@@ -63,6 +63,6 @@ class XGBoostRegressor(GBoostRegressor):
         n_jobs = cpu_count()
         return RuleTreeXGBoostRegressor(n_jobs=n_jobs, base_stumps=XGBoostStumpRegressor(lam=1, n_jobs=n_jobs))
 
-    def _get_base_prediction(self, y):
+    def _get_base_prediction(self, y, sample_weight=None):
         """Initial prediction of the boosting."""
         return .5

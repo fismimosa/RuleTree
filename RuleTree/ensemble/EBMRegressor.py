@@ -8,7 +8,7 @@ from sklearn.base import RegressorMixin
 from RuleTree import RuleTreeRegressor
 from RuleTree.tree.RuleTreeRegressor import check_target
 from RuleTree.base.RuleTreeBase import RuleTreeBase
-from RuleTree.ensemble._boosting import EarlyStopping, seeded_copy, validation_split
+from RuleTree.ensemble._boosting import EarlyStopping, seeded_copy, validation_split, weighted_abs_error
 
 
 class EBMRegressor(RegressorMixin, RuleTreeBase):
@@ -75,11 +75,11 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
         self.patience = patience
         self.random_state = random_state
 
-    def _get_base_prediction(self, y):
+    def _get_base_prediction(self, y, sample_weight=None):
         """Initial prediction of the boosting."""
         return 0 if np.ndim(y) == 1 else np.zeros(np.shape(y)[1])
 
-    def fit(self, X, y):
+    def fit(self, X, y, sample_weight=None):
         """
         Fit the boosting.
 
@@ -89,15 +89,19 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
             Tabular data.
         y : numpy.ndarray of shape (n_samples,) or (n_samples, n_targets)
             Target.
+        sample_weight : numpy.ndarray of shape (n_samples,), default=None
+            Sample weights, used by the trees, by the initial prediction and by the validation error of the
+            early stopping. If None, every instance has weight 1.
 
         Returns
         -------
         self : EBMRegressor
         """
         y = check_target(y)
-        X_train, X_val, y_train, y_val = validation_split(X, y, self.val_size, self.random_state)
+        X_train, X_val, y_train, y_val, w_train, w_val = validation_split(X, y, self.val_size, self.random_state,
+                                                                          sample_weight)
 
-        self.base_prediction_ = self._get_base_prediction(y_train)
+        self.base_prediction_ = self._get_base_prediction(y_train, w_train)
         residuals = y_train - self.base_prediction_
         residuals_val = y_val - self.base_prediction_
 
@@ -111,7 +115,7 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
         for _ in range(self.n_iterations):
             for feature_idx in self.estimators_.keys():
                 est = seeded_copy(base_estimator, rng)
-                est.fit(X_train[:, feature_idx].reshape(X_train.shape[0], -1), residuals)
+                est.fit(X_train[:, feature_idx].reshape(X_train.shape[0], -1), residuals, sample_weight=w_train)
 
                 res_delta = self.learning_rate * est.predict(X_train[:, feature_idx].reshape(X_train.shape[0], -1))
                 residuals -= res_delta
@@ -119,7 +123,7 @@ class EBMRegressor(RegressorMixin, RuleTreeBase):
                 residuals_val -= res_delta_val
                 self.estimators_[feature_idx].append(est)
 
-            if stopping.stop(np.sum(np.abs(residuals_val))):
+            if stopping.stop(weighted_abs_error(residuals_val, w_val)):
                 for feature_idx, estimators in self.estimators_.items():
                     # the last patience estimators did not improve the validation error
                     self.estimators_[feature_idx] = estimators[:len(estimators) - self.patience]

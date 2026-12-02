@@ -48,7 +48,7 @@ def test_xgboost_tree_update_statistics(diabetes):
 def test_early_stopping_keeps_only_the_estimators_that_improve(diabetes, patience):
     """After early stopping, the last estimator kept decreased the validation error."""
     X, y = diabetes
-    _, X_val, _, y_val = validation_split(X, y, val_size=.15, random_state=0)  # as GBoostRegressor and EBMRegressor
+    _, X_val, _, y_val, _, _ = validation_split(X, y, val_size=.15, random_state=0)  # as GBoostRegressor and EBMRegressor
 
     gboost = GBoostRegressor(base_estimator=RuleTreeRegressor(max_depth=2, random_state=0), n_estimators=200,
                              learning_rate=.5, patience=patience, random_state=0).fit(X, y)
@@ -79,8 +79,8 @@ def test_gboost_classifier_early_stopping_keeps_only_the_estimators_that_improve
 
     X, y = iris
     base_log_odds = np.log((y == 1).sum() / (y != 1).sum())
-    args = (1, 1, X, y, RuleTreeRegressor(max_depth=3, random_state=0), expit(base_log_odds), base_log_odds, 2.,
-            200, .15, patience, 0, 0)
+    args = (1, 1, X, y, np.ones(len(y)), RuleTreeRegressor(max_depth=3, random_state=0), expit(base_log_odds),
+            base_log_odds, 2., 200, .15, patience, 0, 0)
     _, estimators = _train_one_class(args)
 
     _, X_val, _, y_val = train_test_split(X, y, test_size=.15, random_state=0, stratify=y)

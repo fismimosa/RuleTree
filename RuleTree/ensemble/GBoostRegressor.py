@@ -7,7 +7,8 @@ from sklearn.base import RegressorMixin
 from RuleTree import RuleTreeRegressor
 from RuleTree.tree.RuleTreeRegressor import check_target
 from RuleTree.base.RuleTreeBase import RuleTreeBase
-from RuleTree.ensemble._boosting import EarlyStopping, check_loss, seeded_copy, validation_split
+from RuleTree.ensemble._boosting import (EarlyStopping, check_loss, seeded_copy, validation_split,
+                                         weighted_abs_error)
 from RuleTree.tree.RuleTreeXGBoostRegressor import EmptyXGBTreeException
 
 
@@ -40,7 +41,7 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
     Attributes
     ----------
     base_prediction_ : float
-        Initial prediction (mean of the target).
+        Initial prediction (weighted mean of the target).
     estimators_ : list of RuleTreeRegressor
         Fitted estimators.
 
@@ -72,15 +73,15 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
         self.random_state = random_state
         self.val_size = val_size
 
-    def _get_base_prediction(self, y):
-        """Initial prediction of the boosting."""
-        return np.mean(y, axis=0)
+    def _get_base_prediction(self, y, sample_weight=None):
+        """Initial prediction of the boosting: the (weighted) mean of the target."""
+        return np.average(y, axis=0, weights=sample_weight)
 
     def _get_base_estimator(self):
         """Estimator copied at each iteration: base_estimator, or the default RuleTreeRegressor."""
         return RuleTreeRegressor(max_depth=3) if self.base_estimator is None else self.base_estimator
 
-    def fit(self, X: np.ndarray, y: np.ndarray):
+    def fit(self, X: np.ndarray, y: np.ndarray, sample_weight=None):
         """
         Fit the boosting.
 
@@ -90,6 +91,9 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
             Tabular data.
         y : numpy.ndarray of shape (n_samples,) or (n_samples, n_targets)
             Target.
+        sample_weight : numpy.ndarray of shape (n_samples,), default=None
+            Sample weights, used by the trees, by the initial prediction and by the validation error of the
+            early stopping. If None, every instance has weight 1.
 
         Returns
         -------
@@ -97,9 +101,10 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
         """
         check_loss(self.loss)
         y = check_target(y)
-        X_train, X_val, y_train, y_val = validation_split(X, y, self.val_size, self.random_state)
+        X_train, X_val, y_train, y_val, w_train, w_val = validation_split(X, y, self.val_size, self.random_state,
+                                                                          sample_weight)
 
-        self.base_prediction_ = self._get_base_prediction(y_train)
+        self.base_prediction_ = self._get_base_prediction(y_train, w_train)
         self.estimators_ = []
         residuals = y_train - self.base_prediction_
         residuals_val = y_val - self.base_prediction_
@@ -110,7 +115,7 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
         for _ in range(self.n_estimators):
             est = seeded_copy(base_estimator, rng)
             try:
-                est.fit(X_train, residuals)
+                est.fit(X_train, residuals, sample_weight=w_train)
             except EmptyXGBTreeException:  # no split improves the residuals (e.g. gamma too high): stop
                 break
 
@@ -120,7 +125,7 @@ class GBoostRegressor(RegressorMixin, RuleTreeBase):
             residuals_val -= res_delta_val
 
             self.estimators_.append(est)
-            if stopping.stop(np.sum(np.abs(residuals_val))):
+            if stopping.stop(weighted_abs_error(residuals_val, w_val)):
                 # the last patience estimators did not improve the validation error
                 self.estimators_ = self.estimators_[:len(self.estimators_) - self.patience]
                 break

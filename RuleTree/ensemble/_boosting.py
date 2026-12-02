@@ -7,7 +7,7 @@ import os
 import numpy as np
 
 
-def validation_split(X: np.ndarray, y: np.ndarray, val_size: float, random_state):
+def validation_split(X: np.ndarray, y: np.ndarray, val_size: float, random_state, sample_weight=None):
     """
     Training and validation sets of a boosting: a random permutation of the instances, whose first
     ``val_size`` fraction is the validation set.
@@ -22,15 +22,24 @@ def validation_split(X: np.ndarray, y: np.ndarray, val_size: float, random_state
         Fraction of the instances in the validation set.
     random_state : int or None
         Seed of the permutation. The global random state of numpy is not changed.
+    sample_weight : numpy.ndarray of shape (n_samples,), default=None
+        Sample weights, split in the same way; if None, every instance has weight 1.
 
     Returns
     -------
-    X_train, X_val, y_train, y_val : numpy.ndarray
+    X_train, X_val, y_train, y_val, w_train, w_val : numpy.ndarray
     """
     n_val = int(val_size * X.shape[0])
     idx = np.random.RandomState(random_state).permutation(X.shape[0])
     val_idx, train_idx = idx[:n_val], idx[n_val:]
-    return X[train_idx], X[val_idx], y[train_idx], y[val_idx]
+    w = np.ones(X.shape[0]) if sample_weight is None else np.asarray(sample_weight, dtype=float)
+    return X[train_idx], X[val_idx], y[train_idx], y[val_idx], w[train_idx], w[val_idx]
+
+
+def weighted_abs_error(residuals: np.ndarray, sample_weight: np.ndarray) -> float:
+    """Sum of the absolute residuals (of all the targets) weighted by the sample weights: the validation error."""
+    residuals = np.abs(residuals)
+    return float(np.sum(residuals * np.reshape(sample_weight, (-1,) + (1,) * (residuals.ndim - 1))))
 
 
 def seeded_copy(estimator, rng: np.random.RandomState):

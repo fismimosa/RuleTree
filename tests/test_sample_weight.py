@@ -148,3 +148,55 @@ def test_cluster_categorical_data_warns(iris_mixed):
     X, _ = iris_mixed
     with pytest.warns(UserWarning, match="MCA, FAMD"):
         RuleTreeCluster(max_depth=2, random_state=0).fit(X, sample_weight=WEIGHTS)
+
+
+ENSEMBLES = [
+    ("GBoostRegressor", dict(base_estimator=RuleTreeRegressor(max_depth=2, random_state=0), n_estimators=10)),
+    ("EBMRegressor", dict(base_estimator=RuleTreeRegressor(max_depth=1, random_state=0), n_iterations=3,
+                          learning_rate=0.1)),
+    ("XGBoostRegressor", dict(n_estimators=5)),
+]
+
+
+def _ensemble(name, settings):
+    from RuleTree.ensemble.EBMRegressor import EBMRegressor  # noqa: F401
+    from RuleTree.ensemble.GBoostRegressor import GBoostRegressor  # noqa: F401
+    from RuleTree.ensemble.XGBoostRegressor import XGBoostRegressor  # noqa: F401
+    return eval(name)(random_state=0, **settings)
+
+
+@pytest.mark.parametrize("name, settings", ENSEMBLES)
+def test_regression_ensembles(diabetes, name, settings):
+    """Unit weights change nothing; large weights on a group make the model fit that group better."""
+    X, y = diabetes
+    X, y = X[:200], y[:200]
+    group = X[:, 2] > 0
+    plain = _ensemble(name, settings).fit(X, y)
+    unit = _ensemble(name, settings).fit(X, y, sample_weight=np.ones(len(y)))
+    weighted = _ensemble(name, settings).fit(X, y, sample_weight=np.where(group, 20.0, 1.0))
+
+    assert np.allclose(unit.predict(X), plain.predict(X))
+    error = lambda model: np.abs(model.predict(X[group]) - y[group]).mean()  # noqa: E731
+    assert error(weighted) < error(plain)
+
+
+def test_gboost_classifier():
+    from sklearn.datasets import load_breast_cancer
+
+    from RuleTree.ensemble.GBoostClassifier import GBoostClassifier
+
+    X, y = load_breast_cancer(return_X_y=True)
+    weights = np.where(y == 1, 1.0, 3.0)
+
+    def model():
+        return GBoostClassifier(base_estimator=RuleTreeRegressor(max_depth=2, random_state=0), n_estimators=5,
+                                n_jobs=1, random_state=0)
+
+    plain, unit, weighted = model().fit(X, y), model().fit(X, y, np.ones(len(y))), model().fit(X, y, weights)
+    assert np.array_equal(unit.predict(X), plain.predict(X))
+    assert all(np.allclose([g for _, g in sorted(a.items())], [g for _, g in sorted(b.items())])
+               for (_, a), (_, b) in zip(unit.estimators_[1], plain.estimators_[1]))
+    # initial log-odds of class 1 with the weights: log(sum of the weights of 1 / sum of the weights of 0)
+    assert np.isclose(weighted.base_log_odds[1], np.log((y == 1).sum() / (3.0 * (y == 0).sum())))
+    # class 0 weighs more: more of its instances are recognized
+    assert (weighted.predict(X)[y == 0] == 0).mean() > (plain.predict(X)[y == 0] == 0).mean()

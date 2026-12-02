@@ -79,7 +79,7 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
         self.val_size = val_size
         self.random_state = random_state
 
-    def fit(self, X: np.ndarray, y: np.ndarray):
+    def fit(self, X: np.ndarray, y: np.ndarray, sample_weight=None):
         """
         Fit a boosting for each class.
 
@@ -89,6 +89,9 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
             Tabular data.
         y : numpy.ndarray of shape (n_samples,)
             Target.
+        sample_weight : numpy.ndarray of shape (n_samples,), default=None
+            Sample weights, used by the initial log-odds, by the trees, by the values of their leaves and by
+            the validation error of the early stopping. If None, every instance has weight 1.
 
         Returns
         -------
@@ -99,12 +102,13 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
         base_estimator = RuleTreeRegressor(max_depth=4) if self.base_estimator is None else self.base_estimator
         self.classes_ = np.unique(y).tolist()
         n_classes = len(self.classes_)
+        weights = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, dtype=float)
 
         self.base_log_odds = np.zeros(n_classes)
         self.base_prediction_ = np.zeros(n_classes)
 
         for i, classe in enumerate(self.classes_):
-            self.base_log_odds[i] = np.log((y == classe).sum() / (y != classe).sum())
+            self.base_log_odds[i] = np.log(weights[y == classe].sum() / weights[y != classe].sum())
             self.base_prediction_[i] = expit(self.base_log_odds[i])
 
         self.estimators_ = [[] for _ in self.classes_]
@@ -117,6 +121,7 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
                 classe,
                 X,
                 y,
+                weights,
                 base_estimator,
                 self.base_prediction_[i],
                 self.base_log_odds[i],
@@ -169,12 +174,12 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
 
 def _train_one_class(args):
     """Fit the boosting of one class (one-vs-rest), run in a separate process."""
-    (i, classe, X, y, base_estimator, base_pred, base_log_odds, lr, n_estimators, val_size, patience, random_state,
-     trees_seed) = args
+    (i, classe, X, y, weights, base_estimator, base_pred, base_log_odds, lr, n_estimators, val_size, patience,
+     random_state, trees_seed) = args
     rng = np.random.RandomState(trees_seed)
 
-    X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=val_size,
-                                                      random_state=random_state, stratify=y)
+    X_train, X_val, y_train, y_val, w_train, w_val = train_test_split(X, y, weights, test_size=val_size,
+                                                                      random_state=random_state, stratify=y)
 
     n_samples = len(y_train)
     residuals = (y_train == classe).astype(float) - base_pred
@@ -186,17 +191,18 @@ def _train_one_class(args):
 
     estimators = []
 
-    stopping = EarlyStopping(patience, strict=True, previous=np.mean(np.abs(y_val_bool - prediction_val)))
+    stopping = EarlyStopping(patience, strict=True,
+                             previous=np.average(np.abs(y_val_bool - prediction_val), weights=w_val))
     for _ in range(n_estimators):
         est = seeded_copy(base_estimator, rng)
-        est.fit(X_train, residuals)
+        est.fit(X_train, residuals, sample_weight=w_train)
 
         leafs = est.apply(X_train)
         leafs_val = est.apply(X_val)
         gamma_map = {}
-        denom = np.sum(prediction * (1 - prediction))
+        denom = np.sum(w_train * prediction * (1 - prediction))
         for leaf_id in np.unique(leafs):
-            gamma_map[leaf_id] = residuals[leafs == leaf_id].sum() / denom
+            gamma_map[leaf_id] = np.dot(w_train[leafs == leaf_id], residuals[leafs == leaf_id]) / denom
 
         gamma = np.vectorize(gamma_map.get)(leafs)
         gamma_val = np.vectorize(gamma_map.get)(leafs_val)
@@ -207,7 +213,7 @@ def _train_one_class(args):
         log_odds_prediction_val += res_delta_val
         new_prediction = expit(log_odds_prediction)
         new_prediction_val = expit(log_odds_prediction_val)
-        if stopping.stop(np.mean(np.abs(y_val_bool - new_prediction_val))):
+        if stopping.stop(np.average(np.abs(y_val_bool - new_prediction_val), weights=w_val)):
             # the current estimator is not added: the last patience - 1 ones did not improve the error
             estimators = estimators[:len(estimators) - patience + 1]
             break
