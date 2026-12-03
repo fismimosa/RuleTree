@@ -82,7 +82,7 @@ in parallel processes (``n_jobs``):
 .. code-block:: text
    :caption: Output
 
-   accuracy on the test set: 0.947
+   accuracy on the test set: 0.942
 
 .. warning::
 

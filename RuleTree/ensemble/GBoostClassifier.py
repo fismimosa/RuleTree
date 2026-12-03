@@ -19,7 +19,8 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
     logistic loss).
 
     For each class, a boosting of regression trees is fitted on the residuals of the predicted
-    probability of the class; the leaves of each tree are given the Newton step of the log-odds.
+    probability of the class; each leaf of each tree is given the Newton step of the log-odds of its
+    instances (see :func:`~RuleTree.ensemble.GBoostClassifier.newton_leaf_values`).
     The prediction is the class with the highest probability. The classes are fitted in parallel.
 
     Parameters
@@ -65,7 +66,7 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
     >>> model = GBoostClassifier(base_estimator=RuleTreeRegressor(max_depth=2, random_state=0),
     ...                          n_estimators=10, n_jobs=1, random_state=0).fit(X, y)
     >>> round(model.score(X, y), 3)
-    0.919
+    0.961
     """
     def __init__(self, base_estimator=None, n_estimators=100, learning_rate=.1,
                  loss='squared_loss', patience=5, val_size=.15, n_jobs=None, random_state=42):
@@ -172,6 +173,52 @@ class GBoostClassifier(ClassifierMixin, RuleTreeBase):
 
         return prediction
 
+def newton_leaf_values(leafs, residuals, prediction, sample_weight):
+    """
+    Value of each leaf of a tree: the Newton step of the log-odds of the instances in the leaf.
+
+    For the logistic loss the gradient of an instance is its residual ``y - p`` and its hessian is
+    ``p * (1 - p)``, where p is the predicted probability. The step of a leaf is the sum of the weighted
+    gradients of its instances divided by the sum of their weighted hessians, both computed only on the
+    instances in the leaf (as in Friedman's gradient boosting and scikit-learn). A leaf whose hessians
+    sum to (almost) 0, i.e. whose instances are all predicted with certainty, gets 0.
+
+    Parameters
+    ----------
+    leafs : numpy.ndarray of shape (n_samples,)
+        Leaf of each instance.
+    residuals : numpy.ndarray of shape (n_samples,)
+        ``y - p`` of each instance (y is 1 for the class, 0 otherwise).
+    prediction : numpy.ndarray of shape (n_samples,)
+        Predicted probability p of each instance.
+    sample_weight : numpy.ndarray of shape (n_samples,)
+        Weight of each instance.
+
+    Returns
+    -------
+    gamma_map : dict
+        Leaf -> value.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> leafs = np.array(["l", "l", "r"])
+    >>> prediction = np.array([.5, .5, .25])
+    >>> residuals = np.array([1, 0, 1]) - prediction
+    >>> values = newton_leaf_values(leafs, residuals, prediction, np.ones(3))
+    >>> float(values["l"]), float(values["r"])
+    (0.0, 4.0)
+    """
+    hessians = prediction * (1 - prediction)
+    gamma_map = {}
+    for leaf_id in np.unique(leafs):
+        in_leaf = leafs == leaf_id
+        gradient_sum = np.dot(sample_weight[in_leaf], residuals[in_leaf])
+        hessian_sum = np.dot(sample_weight[in_leaf], hessians[in_leaf])
+        gamma_map[leaf_id] = gradient_sum / hessian_sum if hessian_sum > 1e-150 else 0.0
+    return gamma_map
+
+
 def _train_one_class(args):
     """Fit the boosting of one class (one-vs-rest), run in a separate process."""
     (i, classe, X, y, weights, base_estimator, base_pred, base_log_odds, lr, n_estimators, val_size, patience,
@@ -199,10 +246,7 @@ def _train_one_class(args):
 
         leafs = est.apply(X_train)
         leafs_val = est.apply(X_val)
-        gamma_map = {}
-        denom = np.sum(w_train * prediction * (1 - prediction))
-        for leaf_id in np.unique(leafs):
-            gamma_map[leaf_id] = np.dot(w_train[leafs == leaf_id], residuals[leafs == leaf_id]) / denom
+        gamma_map = newton_leaf_values(leafs, residuals, prediction, w_train)
 
         gamma = np.vectorize(gamma_map.get)(leafs)
         gamma_val = np.vectorize(gamma_map.get)(leafs_val)

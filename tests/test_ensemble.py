@@ -80,15 +80,37 @@ def test_gboost_classifier_early_stopping_keeps_only_the_estimators_that_improve
     X, y = iris
     base_log_odds = np.log((y == 1).sum() / (y != 1).sum())
     args = (1, 1, X, y, np.ones(len(y)), RuleTreeRegressor(max_depth=3, random_state=0), expit(base_log_odds),
-            base_log_odds, 2., 200, .15, patience, 0, 0)
+            base_log_odds, 1., 200, .15, patience, 0, 0)
     _, estimators = _train_one_class(args)
 
     _, X_val, _, y_val = train_test_split(X, y, test_size=.15, random_state=0, stratify=y)
-    steps = [2. * np.vectorize(gamma_map.get)(est.apply(X_val)) for est, gamma_map in estimators]
+    steps = [1. * np.vectorize(gamma_map.get)(est.apply(X_val)) for est, gamma_map in estimators]
     log_odds = base_log_odds + np.cumsum([np.zeros(len(y_val))] + steps, axis=0)
     errors = np.abs((y_val == 1) - expit(log_odds)).mean(axis=1)
     assert 0 < len(estimators) < 200
     assert errors[-1] < errors[-2]
+
+
+def test_newton_leaf_values_use_only_the_instances_of_the_leaf():
+    """Each leaf: sum of its weighted residuals / sum of its weighted p(1 - p); certain leaves get 0."""
+    from RuleTree.ensemble.GBoostClassifier import newton_leaf_values
+
+    rng = np.random.default_rng(0)
+    leafs = np.repeat(["a", "b", "c"], 20)
+    prediction = np.concatenate([rng.uniform(.1, .9, 40), np.ones(20)])
+    y = (rng.uniform(size=60) < prediction).astype(float)
+    weights = rng.integers(1, 4, size=60).astype(float)
+    values = newton_leaf_values(leafs, y - prediction, prediction, weights)
+
+    for leaf in ("a", "b"):
+        in_leaf = leafs == leaf
+        p, w = prediction[in_leaf], weights[in_leaf]
+        assert values[leaf] == pytest.approx(np.dot(w, y[in_leaf] - p) / np.dot(w, p * (1 - p)))
+    assert values["c"] == 0.0
+    # the value of a leaf does not depend on the instances of the other leaves
+    other = prediction.copy()
+    other[leafs == "b"] = .5
+    assert newton_leaf_values(leafs, y - other, other, weights)["a"] == pytest.approx(values["a"])
 
 
 def test_gboost_classifier_any_labels_in_the_current_process(iris, monkeypatch):

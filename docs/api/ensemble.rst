@@ -15,3 +15,12 @@ Boosting of RuleTrees, on tabular data. See :doc:`/guides/ensembles`.
    ~GBoostClassifier.GBoostClassifier
    ~GBoostRegressor.GBoostRegressor
    ~XGBoostRegressor.XGBoostRegressor
+
+Functions
+---------
+
+.. autosummary::
+   :toctree: generated/
+   :nosignatures:
+
+   ~GBoostClassifier.newton_leaf_values
