@@ -62,6 +62,42 @@ def test_update_statistics(iris):
     assert_same_nodes(model, reference)
 
 
+def test_leaf_prediction_callable_with_sample_weight(diabetes):
+    """A callable with a sample_weight parameter receives the weights of the instances of the node."""
+    X, y = diabetes
+    X, y = X[:150], y[:150]
+
+    def trimmed_mean(y, sample_weight):  # weighted mean of the values between the weighted 10% and 90% quantiles
+        from RuleTree.stumps.splitters.XGBoostSplitter import weighted_quantile
+        low, high = weighted_quantile(y, [.1, .9], sample_weight)
+        keep = (y >= low) & (y <= high)
+        return np.average(y[keep], weights=sample_weight[keep])
+
+    weighted = RuleTreeRegressor(max_depth=3, random_state=0, leaf_prediction=trimmed_mean)
+    reference = RuleTreeRegressor(max_depth=3, random_state=0, leaf_prediction=trimmed_mean)
+    assert_same_nodes(weighted.fit(X, y, sample_weight=WEIGHTS), reference.fit(*repeated(X, y)))
+
+
+def test_leaf_prediction_callable_without_sample_weight(diabetes):
+    """A callable without sample_weight ignores the weights: a warning only when they are not all equal."""
+    import warnings
+
+    X, y = diabetes
+    X, y = X[:150], y[:150]
+
+    def model():
+        return RuleTreeRegressor(max_depth=2, random_state=0, leaf_prediction=lambda y: np.mean(y))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        unweighted = model().fit(X, y)
+        model().fit(X, y, sample_weight=np.full(len(y), 2.0))
+    with pytest.warns(UserWarning, match="leaf_prediction callable has no sample_weight"):
+        weighted = model().fit(X, y, sample_weight=WEIGHTS)
+    assert weighted.root.prediction == pytest.approx(np.mean(y))
+    assert unweighted.root.prediction == pytest.approx(np.mean(y))
+
+
 def test_weighted_median():
     from RuleTree.tree.RuleTreeRegressor import weighted_median
 

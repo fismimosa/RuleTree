@@ -1,5 +1,7 @@
 """RuleTreeRegressor: the RuleTree for regression."""
 
+import inspect
+import warnings
 from typing import Union, Optional
 
 import numpy as np
@@ -48,7 +50,9 @@ class RuleTreeRegressor(RegressorMixin, RuleTree):
     leaf_prediction : {'mean', 'median'} or callable, default='mean'
         Prediction of each node, computed on the target of its instances (for each target): the mean,
         the median, or ``f(y_node)`` that returns a number (one target) or an array of shape
-        (n_targets,).
+        (n_targets,). A callable with a ``sample_weight`` parameter is called as
+        ``f(y_node, sample_weight=w_node)``, with the sample weights of the instances (1 without
+        sample_weight); one without it ignores the weights, with a warning when they are not all equal.
     target_weights : None, 'balanced' or array-like of shape (n_targets,), default=None
         Multi-target trees only (ignored with one target): weight of each target in the impurity of the
         splits, i.e. in the average of the squared errors of the targets. None gives every target the
@@ -297,7 +301,8 @@ def leaf_value(y: np.ndarray, how='mean', sample_weight=None):
         Statistic of each target, or a function of y.
     sample_weight : numpy.ndarray of shape (n_samples,), default=None
         Weights of the instances, for the weighted mean or median (an instance of weight 2 counts as two
-        instances); if None, every instance has weight 1. Not passed to a callable.
+        instances); if None, every instance has weight 1. Passed to a callable that has a ``sample_weight``
+        parameter: ``how(y, sample_weight=sample_weight)``.
 
     Returns
     -------
@@ -307,6 +312,12 @@ def leaf_value(y: np.ndarray, how='mean', sample_weight=None):
     ------
     ValueError
         If ``how`` is an unknown string.
+
+    Warns
+    -----
+    UserWarning
+        If ``how`` is a callable without a ``sample_weight`` parameter and the weights are not all equal:
+        they are ignored.
 
     Examples
     --------
@@ -318,7 +329,13 @@ def leaf_value(y: np.ndarray, how='mean', sample_weight=None):
     array([ 2., 20.])
     """
     if callable(how):
-        value = how(y)
+        if _has_parameter(how, "sample_weight"):
+            value = how(y, sample_weight=sample_weight)
+        else:
+            if sample_weight is not None and np.ptp(sample_weight) > 0:
+                warnings.warn("The leaf_prediction callable has no sample_weight parameter: the sample weights "
+                              "are ignored", UserWarning)
+            value = how(y)
     elif how == "mean":
         value = np.average(y, axis=0, weights=sample_weight)
     elif how == "median":
@@ -328,6 +345,15 @@ def leaf_value(y: np.ndarray, how='mean', sample_weight=None):
         raise ValueError(f"leaf_prediction must be 'mean', 'median' or a callable, got {how!r}.")
 
     return float(value) if y.ndim == 1 else np.asarray(value, dtype=float)
+
+
+def _has_parameter(function, name) -> bool:
+    """Whether a callable accepts the keyword argument ``name`` (also through ``**kwargs``)."""
+    try:
+        parameters = inspect.signature(function).parameters.values()
+    except (TypeError, ValueError):  # e.g. some built-in functions have no signature
+        return False
+    return any(p.name == name or p.kind == p.VAR_KEYWORD for p in parameters)
 
 
 def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:

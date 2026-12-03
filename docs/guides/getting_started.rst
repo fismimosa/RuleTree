@@ -145,7 +145,9 @@ predicts the mean of the target of its training instances.
    leaves: 8
 
 The prediction of the leaves is set by ``leaf_prediction``: ``"mean"`` (the default),
-``"median"``, or a function of the target of the instances of the leaf.
+``"median"``, or a function of the target of the instances of the leaf. With ``sample_weight``,
+the mean and the median are weighted; a function receives the weights only if it has a
+``sample_weight`` parameter, e.g. ``lambda y, sample_weight: np.average(y, weights=sample_weight)``.
 
 Several targets
 ~~~~~~~~~~~~~~~
