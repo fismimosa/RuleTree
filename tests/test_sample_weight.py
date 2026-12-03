@@ -118,6 +118,34 @@ def test_xgboost_tree(diabetes):
     assert np.isclose(weighted.root.stump.splitter_.gain, reference.root.stump.splitter_.gain)
 
 
+def test_weighted_quantile():
+    from RuleTree.stumps.splitters.XGBoostSplitter import weighted_quantile
+
+    q = np.linspace(0, 1, 11)
+    for n in (1, 2, 30):
+        values, weights = RNG.normal(size=n).round(1), RNG.integers(1, 5, size=n)
+        assert np.allclose(weighted_quantile(values, q, weights), np.quantile(np.repeat(values, weights), q))
+        assert np.allclose(weighted_quantile(values, q, np.ones(n)), np.quantile(values, q))
+
+
+def test_xgboost_quantile_thresholds(diabetes):
+    """With approximation='quantile', the thresholds are the quantiles of the repeated instances."""
+    from RuleTree.stumps.splitters import XGBoostSplitter
+
+    X, y = diabetes
+    X, y = X[:150], y[:150] - y[:150].mean()
+    splitter = XGBoostSplitter(lam=1, approximation="quantile", n_quantiles=8)
+    for feature in range(X.shape[1]):
+        weighted = splitter.get_threshold_values(X, feature, [], WEIGHTS)
+        assert np.allclose(weighted, splitter.get_threshold_values(repeated(X)[0], feature, []))
+
+    fit = dict(numerical=list(range(X.shape[1])), categorical=[], context=None, node_id=None, cache=None)
+    weighted = XGBoostSplitter(lam=1, approximation="quantile", n_quantiles=8).fit(X, y, sample_weight=WEIGHTS, **fit)
+    reference = XGBoostSplitter(lam=1, approximation="quantile", n_quantiles=8).fit(*repeated(X, y), **fit)
+    assert (weighted.feature_, weighted.threshold_) == (reference.feature_, pytest.approx(reference.threshold_))
+    assert weighted.gain_ == pytest.approx(reference.gain_)
+
+
 def test_weighted_bic():
     from RuleTree.utils.bic_estimator import bic
 

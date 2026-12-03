@@ -31,3 +31,4 @@ Functions
    candidate_mask
    candidate_sums
    information_gain
+   weighted_quantile

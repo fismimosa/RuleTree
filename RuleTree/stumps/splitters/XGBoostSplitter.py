@@ -21,7 +21,8 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         ``sum(residuals) ** 2 / (n + lam)``.
     approximation : {None, 'quantile'}, default=None
         With 'quantile', only ``n_quantiles`` thresholds (quantiles) are tested on each numerical
-        feature. If None, every value halfway between consecutive distinct values is tested.
+        feature; with sample weights, the quantiles are weighted (see :func:`~RuleTree.stumps.splitters.weighted_quantile`). If
+        None, every value halfway between consecutive distinct values is tested.
     n_quantiles : int, default=32
         Number of thresholds tested with approximation='quantile'.
     min_cover : float, default=1
@@ -80,7 +81,7 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         """Cover and similarity functions of regression."""
         return xgboost_cover_regression, xgboost_similarity_score_regression
 
-    def get_threshold_values(self, X, feature_idx, categorical):
+    def get_threshold_values(self, X, feature_idx, categorical, sample_weight=None):
         """
         Values tested for a feature: its values (categorical), the midpoints between its consecutive values
         (numerical) or, with approximation='quantile', n_quantiles quantiles.
@@ -93,6 +94,9 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
             Column of the feature.
         categorical : list of int
             Indices of the categorical columns.
+        sample_weight : numpy.ndarray of shape (n_samples,), default=None
+            Weights of the instances, for the quantiles (see :func:`~RuleTree.stumps.splitters.weighted_quantile`); if None, every
+            instance has weight 1.
 
         Returns
         -------
@@ -106,7 +110,7 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
                 values = np.sort(unique_val)
                 return (values[:-1] + values[1:]) / 2
             else:
-                return np.quantile(X[:, feature_idx], np.linspace(0, 1, self.n_quantiles))
+                return weighted_quantile(X[:, feature_idx], np.linspace(0, 1, self.n_quantiles), sample_weight)
 
     def fit(self, X, y, numerical, categorical, sample_weight=None, check_input=True, *, context,
             node_id, cache, X_original=None):
@@ -165,7 +169,7 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         # of the cumulative sums cannot change the result.
         candidates, approximate_gains = [], []  # (feature, threshold), in the order of the exhaustive search
         for feature_idx in range(X.shape[1]):
-            thresholds = self.get_threshold_values(X, feature_idx, categorical)
+            thresholds = self.get_threshold_values(X, feature_idx, categorical, sample_weight)
             if feature_idx in numerical and (cover_fn, sim_fn) == (xgboost_cover_regression,
                                                                    xgboost_similarity_score_regression):
                 gains = self._approximate_gains(X[:, feature_idx], y, w, thresholds, root_similarity)
@@ -254,3 +258,48 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         self.similarity_r = sim_fn(y[~left], cover_fn(y[~left], w[~left]), self.lam, w[~left])
         self.gain = self.similarity_l + self.similarity_r - self.root_similarity
         self.gain_ = self.gain
+
+
+def weighted_quantile(values, q, sample_weight=None):
+    """
+    Quantiles of values with weights: the quantiles of the values repeated as many times as their weight,
+    with the linear interpolation of numpy.quantile.
+
+    The values are sorted, and each one covers as many positions as its weight; the quantile q is at
+    position ``q * (total weight - 1)``, interpolated between the values at the two closest positions.
+    With all the weights equal to 1 it is numpy.quantile; non-integer weights extend the same rule.
+
+    Parameters
+    ----------
+    values : numpy.ndarray of shape (n_samples,)
+        Values.
+    q : float or numpy.ndarray
+        Quantiles, in [0, 1].
+    sample_weight : numpy.ndarray of shape (n_samples,), default=None
+        Weights of the values; if None, numpy.quantile.
+
+    Returns
+    -------
+    quantiles : float or numpy.ndarray
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> values = np.array([1.0, 2.0, 3.0])
+    >>> weighted_quantile(values, [0, .5, 1], np.array([1, 1, 2])).tolist()
+    [1.0, 2.5, 3.0]
+    >>> np.quantile([1.0, 2.0, 3.0, 3.0], [0, .5, 1]).tolist()
+    [1.0, 2.5, 3.0]
+    """
+    if sample_weight is None:
+        return np.quantile(values, q)
+    values, weights = np.asarray(values, dtype=float), np.asarray(sample_weight, dtype=float)
+    order = np.argsort(values, kind="stable")
+    values, end = values[order], np.cumsum(weights[order])  # value k covers the positions [end[k-1], end[k])
+
+    def value_at(position):  # value at a position of the repeated values (0, 1, ..., total weight - 1)
+        return values[np.minimum(np.searchsorted(end, position, side="right"), len(values) - 1)]
+
+    position = np.asarray(q, dtype=float) * max(end[-1] - 1, 0)
+    below = np.floor(position)
+    return value_at(below) + (position - below) * (value_at(below + 1) - value_at(below))
