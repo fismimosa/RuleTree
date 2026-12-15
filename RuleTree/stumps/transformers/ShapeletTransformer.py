@@ -188,6 +188,24 @@ class ShapeletTransformer(RuleTreeBaseTransformer):
         """
         return self.st_.transform(X)
 
+    def select(self, feature):
+        """
+        Keep only the chosen shapelet.
+
+        Parameters
+        ----------
+        feature : int
+            Column chosen by the splitter.
+
+        Returns
+        -------
+        feature : int
+            Always 0: the distance from the only shapelet kept.
+        """
+        self.st_.shapelets = self.st_.shapelets[[feature]]
+        self.numerical_, self.categorical_ = [0], []
+        return 0
+
     def get_state(self):
         """
         Fitted state: the shapelets.

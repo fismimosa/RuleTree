@@ -71,7 +71,8 @@ class ShapeletTreeStumpRegressor(ShapeletTreeStump, DecisionTreeStumpRegressor):
     data_type_ : str
         Data type the stump was fitted on.
     feature_original : int
-        Index of the shapelet of the split among the selected ones.
+        Index of the shapelet of the split in ``st.shapelets``: always 0, since only that shapelet is kept
+        after the split is chosen.
     threshold_original : float
         Threshold of the split.
 

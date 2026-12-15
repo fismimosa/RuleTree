@@ -134,6 +134,17 @@ def test_shapelet_transformer(time_series):
     loaded = sklearn.clone(transformer).set_state(json_round_trip(transformer.get_state()))
     assert np.allclose(loaded.transform(X), transformer.transform(X))
 
+    # select keeps only the chosen shapelet: the same distances, in the only column left
+    distances, chosen = transformer.transform(X)[:, 2], transformer.st_.shapelets[2]
+    assert transformer.select(2) == 0
+    assert transformer.numerical_ == [0] and transformer.categorical_ == []
+    assert transformer.st_.shapelets.shape == (1, *chosen.shape) and np.array_equal(transformer.st_.shapelets[0], chosen)
+    assert np.allclose(transformer.transform(X)[:, 0], distances)
+    assert len(transformer.get_state()["shapelets"]) == 1
+
+    loaded = sklearn.clone(transformer).set_state(json_round_trip(transformer.get_state()))
+    assert np.allclose(loaded.transform(X), transformer.transform(X))
+
     with pytest.warns(UserWarning, match="sample_weight is not supported"):  # ignored, with a warning
         ShapeletTransformer(n_shapelets=3, sliding_window=5, selection="random").fit(
             X, y, sample_weight=np.ones(len(y)), context=None, node_id=None, cache=None)

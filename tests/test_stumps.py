@@ -280,6 +280,41 @@ def test_shapelet_window_longer_than_the_series(time_series):
     assert stump.transformer_.st_.shapelets.shape[-1] == X_ts.shape[-1]
 
 
+@pytest.mark.parametrize("stump_class", [ShapeletTreeStumpClassifier, ShapeletTreeStumpRegressor])
+def test_shapelet_stump_keeps_only_the_shapelet_of_the_split(stump_class, time_series):
+    """A fitted shapelet stump keeps (and saves) only the shapelet it splits on, and splits as before select."""
+    X_ts, y = time_series
+    target = y.astype(float) if stump_class is ShapeletTreeStumpRegressor else y
+    stump = stump_class(**shapelet_kwargs(), random_state=0)
+    stump.fit(X_ts, target, data_type=DATA_TYPE_TS, context=None, node_id=None, cache=None)
+
+    # the same shapelets without select: the split of the fitted stump is the one on its shapelet
+    transformer = stump._make_transformer().fit(X_ts, target, context=None, node_id=None, cache=None)
+    distances = transformer.transform(X_ts)
+    shapelet = [i for i, s in enumerate(transformer.st_.shapelets) if np.array_equal(s, stump.st.shapelets[0])][0]
+    expected = np.where(distances[:, shapelet] <= stump.threshold_original, 1, 2)
+
+    assert stump.st.shapelets.shape[0] == 1 and stump.feature_original == 0
+    assert np.array_equal(stump.apply(X_ts), expected)
+    assert len(stump.node_to_dict()["transformer"]["shapelets"]) == 1
+
+
+def test_shapelet_stump_saved_with_all_its_shapelets_is_loaded(time_series):
+    """A stump saved before select kept its shapelets (all of them, with feature_ the chosen one) still loads."""
+    X_ts, y = time_series
+    stump = ShapeletTreeStumpClassifier(**shapelet_kwargs(), random_state=0)
+    stump.fit(X_ts, y, data_type=DATA_TYPE_TS, context=None, node_id=None, cache=None)
+
+    saved = json_round_trip(stump.node_to_dict())
+    other = np.full_like(np.array(saved["transformer"]["shapelets"][0]), 100.0).tolist()  # far from every series
+    saved["transformer"]["shapelets"] = [other, other, saved["transformer"]["shapelets"][0], other]
+    saved["splitter"]["feature_"] = 2
+
+    loaded = ShapeletTreeStumpClassifier.dict_to_node(saved)
+    assert np.array_equal(loaded.apply(X_ts), stump.apply(X_ts))
+    assert loaded.get_rule()["textual_rule"] == stump.get_rule()["textual_rule"]
+
+
 def test_shapelet_selection_must_match_the_task(time_series):
     from RuleTree.stumps.transformers import ShapeletTransformer
 

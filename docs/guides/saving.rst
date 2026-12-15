@@ -295,8 +295,8 @@ Each stump saves only the fitted state needed to apply its split:
    * - oblique stumps
      - the numerical features and the coefficients of the combination
    * - shapelet and proximity stumps
-     - the shapelets (subsequences of the training series): all the selected ones for the shapelet
-       stumps, the two of the split for the proximity stumps
+     - the shapelets (subsequences of the training series) of the split: one for the shapelet
+       stumps, two for the proximity stumps
    * - partial pivot and partial proximity stumps
      - the partial pivots (values of some features of training instances)
 
