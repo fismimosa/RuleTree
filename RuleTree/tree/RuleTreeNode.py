@@ -241,9 +241,18 @@ class RuleTreeNode:
             self.stump.update_statistics(data, y, idx=idx, sample_weight=sample_weight, context=context,
                                          node_id=self.node_id, cache=cache)
     
-    def node_to_dict(self):
+    def node_to_dict(self, classes=None):
         """
         Dictionary representation of the node (without its children, referenced by id).
+
+        The values that :meth:`dict_to_node` rebuilds by itself are left out: the classes of the node
+        (``prediction_classes_``) when they are the ones of the tree, and the log-odds when they follow
+        from the class probabilities (see :func:`derived_log_odds`).
+
+        Parameters
+        ----------
+        classes : array-like, default=None
+            Classes of the tree (``classes_``), None for the trees that are not classifiers.
 
         Returns
         -------
@@ -256,11 +265,14 @@ class RuleTreeNode:
             "is_leaf": self.is_leaf(),
             "prediction": self.prediction,
             "prediction_probability": self.prediction_probability if isinstance(self.prediction_probability, float) else np.array(self.prediction_probability).tolist(),
-            "log_odds": self.log_odds if isinstance(self.log_odds, float) else np.array(self.log_odds).tolist(),
-            "prediction_classes_": np.array(self.classes).tolist(),
             "left_node": self.node_l.node_id if self.node_l is not None else None,
             "right_node": self.node_r.node_id if self.node_r is not None else None,
         }
+        if not _same_classes(self.classes, classes):  # e.g. the clusters, marked by the class "NA"
+            node_as_dict["prediction_classes_"] = None if self.classes is None else np.array(self.classes).tolist()
+        if not _same_values(self.log_odds, derived_log_odds(self.prediction_probability, self.classes)):
+            node_as_dict["log_odds"] = self.log_odds if self.log_odds is None or isinstance(self.log_odds, float) \
+                else np.array(self.log_odds).tolist()
         node_as_dict |= {name: getattr(self, name) for name in SAVED_STATISTICS if hasattr(self, name)}
 
         if not self.is_leaf():
@@ -269,7 +281,7 @@ class RuleTreeNode:
         return node_as_dict
 
     @classmethod
-    def dict_to_node(cls, info_dict):
+    def dict_to_node(cls, info_dict, classes=None):
         """
         Create a node from a dictionary created by :meth:`node_to_dict` (children not linked).
 
@@ -277,19 +289,24 @@ class RuleTreeNode:
         ----------
         info_dict : dict
             Dictionary representation of the node.
+        classes : array-like, default=None
+            Classes of the tree, given to the node when the dictionary has no ``prediction_classes_``.
 
         Returns
         -------
         node : RuleTreeNode
         """
         prediction = info_dict['prediction']
+        node_classes = info_dict.get('prediction_classes_', classes)  # saved for every node before
+        node_log_odds = info_dict['log_odds'] if 'log_odds' in info_dict \
+            else derived_log_odds(info_dict['prediction_probability'], node_classes)
         node = RuleTreeNode(node_id=info_dict['node_id'],
                             # a multi-target prediction is saved as a list
                             prediction=np.array(prediction) if isinstance(prediction, list) else prediction,
                             prediction_probability=info_dict['prediction_probability'],
-                            log_odds=info_dict['log_odds'],
+                            log_odds=node_log_odds,
                             parent=None,
-                            classes=info_dict['prediction_classes_'],
+                            classes=node_classes,
                             **{name: info_dict[name] for name in SAVED_STATISTICS if name in info_dict})
         if not info_dict['is_leaf']:
             node.set_stump(stump_class(info_dict).dict_to_node(info_dict))
@@ -448,3 +465,54 @@ def stump_class(stump_dict: dict) -> type:
     stump_class : type
     """
     return getattr(importlib.import_module(stump_dict['stump_type']), stump_dict['stump_class'])
+
+
+def derived_log_odds(prediction_probability, classes):
+    """
+    Log-odds of the classes of a node computed from its class probabilities, as the classification trees
+    compute them from the class counts: ``log(p / (1 - p))`` for each class, -inf and +inf for the
+    probabilities 0 and 1, nan for a node without instances (all the probabilities 0).
+
+    Parameters
+    ----------
+    prediction_probability : array-like or float
+        Class probabilities of the node (the standard deviation of the target, for regression).
+    classes : array-like or None
+        Classes of the node.
+
+    Returns
+    -------
+    log_odds : numpy.ndarray or float
+        One value per class; nan when the node has no class probabilities (regression, clustering).
+
+    Examples
+    --------
+    >>> derived_log_odds([0.5, 0.25, 0.25, 0.0], ["a", "b", "c", "d"]).round(3).tolist()
+    [0.0, -1.099, -1.099, -inf]
+    >>> derived_log_odds(1.3, None)
+    nan
+    """
+    if classes is None or np.ndim(prediction_probability) != 1 or len(prediction_probability) != len(classes):
+        return np.nan
+    probabilities = np.asarray(prediction_probability, dtype=float)
+    if probabilities.sum() <= 0:  # a node that no instance reaches
+        return np.full(len(probabilities), np.nan)
+    return log_odds(probabilities, 1.0)
+
+
+def _same_classes(classes, other) -> bool:
+    """Whether two arrays of classes (or None) are the same."""
+    if classes is None or other is None:
+        return classes is None and other is None
+    return np.array_equal(np.asarray(classes), np.asarray(other))
+
+
+def _same_values(value, other) -> bool:
+    """Whether two numbers or arrays (or None) are equal, up to rounding errors; nan equals nan."""
+    if value is None or other is None:
+        return value is None and other is None
+    try:
+        value, other = np.asarray(value, dtype=float), np.asarray(other, dtype=float)
+    except (TypeError, ValueError):
+        return False
+    return value.shape == other.shape and np.allclose(value, other, rtol=1e-9, atol=1e-12, equal_nan=True)

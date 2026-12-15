@@ -898,7 +898,7 @@ class RuleTree(RuleTreeBase, ABC):
 
         while len(node_list) > 0:
             node = node_list.pop()
-            dictionary["nodes"].append(node.node_to_dict())
+            dictionary["nodes"].append(node.node_to_dict(classes=getattr(self, "classes_", None)))
             if not node.is_leaf():
                 node_list += [node.node_l, node.node_r]
 
@@ -940,7 +940,8 @@ class RuleTree(RuleTreeBase, ABC):
             tree.classes_ = np.array(dictionary['classes_'])
             tree.n_classes_ = dictionary['n_classes_']
 
-        nodes = {node["node_id"]: RuleTreeNode.dict_to_node(node) for node in dictionary['nodes']}
+        classes = getattr(tree, "classes_", None)
+        nodes = {node["node_id"]: RuleTreeNode.dict_to_node(node, classes=classes) for node in dictionary['nodes']}
 
         for node_instance, node_info in zip(nodes.values(), dictionary['nodes']):
             if not node_info["is_leaf"]:

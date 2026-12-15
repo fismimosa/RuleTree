@@ -106,8 +106,60 @@ def test_classes_only_for_classification(model_class, kwargs, dataset, supervise
     assert ("classes_" in dictionary) == is_classifier
     if is_classifier:
         assert np.array_equal(model.classes_, np.unique(y))
-    elif model_class is not RuleTreeCluster:
-        assert all(node["prediction_classes_"] is None for node in dictionary["nodes"])
+    if model_class is not RuleTreeCluster:  # the classes of the tree, or none: not repeated in the nodes
+        assert all("prediction_classes_" not in node for node in dictionary["nodes"])
+
+
+@pytest.mark.parametrize("model_class, kwargs, dataset, supervised", MODELS, ids=[m[0].__name__ for m in MODELS])
+def test_nodes_rebuild_classes_and_log_odds(model_class, kwargs, dataset, supervised, request):
+    """The classes and the log-odds of the nodes are saved only when from_dict cannot rebuild them."""
+    from RuleTree.tree.RuleTreeNode import _same_classes, _same_values
+
+    X, y = request.getfixturevalue(dataset)
+    model = model_class(**kwargs).fit(X, y if supervised else None)
+    dictionary = json.loads(json.dumps(model.to_dict(), cls=json_numpy_encoder))
+    loaded = RuleTree.from_dict(dictionary)
+
+    if model_class is not RuleTreeCluster:  # the clusters keep their marker class "NA" and log-odds None
+        assert all("log_odds" not in node for node in dictionary["nodes"])
+    for node_id, node in model.get_leaf_nodes().items() | model.get_predicates().items():
+        loaded_node = loaded.get_node_by_id(node_id)
+        assert _same_classes(loaded_node.classes, node.classes)
+        assert _same_values(loaded_node.log_odds, node.log_odds)
+
+
+def test_log_odds_of_a_node_without_instances(iris):
+    """A node that no instance reaches after update_statistics has nan log-odds, also once loaded."""
+    X, y = iris
+    model = RuleTreeClassifier(max_depth=2, random_state=0).fit(X, y)
+    model.update_statistics(X[y == 0], y[y == 0])
+    empty = [node for node in model.get_leaf_nodes().values() if node.samples == 0]
+    assert empty and all(np.isnan(node.log_odds).all() for node in empty)
+
+    loaded = RuleTree.from_dict(json.loads(json.dumps(model.to_dict(), cls=json_numpy_encoder)))
+    assert all(np.isnan(loaded.get_node_by_id(node.node_id).log_odds).all() for node in empty)
+
+
+@pytest.mark.parametrize("model_class, kwargs, dataset, supervised", MODELS, ids=[m[0].__name__ for m in MODELS])
+def test_nodes_saved_with_classes_and_log_odds_are_loaded(model_class, kwargs, dataset, supervised, request):
+    """The dictionaries saved before, with prediction_classes_ and log_odds in every node, still load."""
+    X, y = request.getfixturevalue(dataset)
+    model = model_class(**kwargs).fit(X, y if supervised else None)
+    dictionary = json.loads(json.dumps(model.to_dict(), cls=json_numpy_encoder))
+    for node in dictionary["nodes"]:
+        original = model.get_node_by_id(node["node_id"])
+        node["prediction_classes_"] = np.array(original.classes).tolist()
+        node["log_odds"] = original.log_odds if original.log_odds is None or isinstance(original.log_odds, float) \
+            else np.array(original.log_odds).tolist()
+    dictionary = json.loads(json.dumps(dictionary, cls=json_numpy_encoder))
+
+    loaded = RuleTree.from_dict(dictionary)
+    assert np.array_equal(loaded.predict(X), model.predict(X))
+    for node_id, node in model.get_leaf_nodes().items() | model.get_predicates().items():
+        loaded_node = loaded.get_node_by_id(node_id)
+        assert np.array_equal(np.array(loaded_node.classes), np.array(node.classes))
+        assert np.array_equal(np.array(loaded_node.log_odds, dtype=float), np.array(node.log_odds, dtype=float),
+                              equal_nan=True)
 
 
 def test_parameters_with_tuples_and_classes():

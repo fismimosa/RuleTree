@@ -156,11 +156,16 @@ Nodes
 
 - ``node_id``: its path from the root (``"R"``, ``"Rl"``, ``"Rlr"``, ...);
 - ``is_leaf``;
-- ``prediction``, ``prediction_probability`` and ``log_odds``: the class (or value, or cluster) it
-  predicts, the class probabilities (the standard deviation of the target, for regression) and
-  their log-odds;
-- ``prediction_classes_``: the classes of ``prediction_probability``;
+- ``prediction`` and ``prediction_probability``: the class (or value, or cluster) it predicts and
+  the class probabilities (the standard deviation of the target, for regression);
 - ``samples``: the number of training instances that reach it.
+
+The values that ``from_dict`` can rebuild are not repeated in every node: the classes of
+``prediction_probability`` are the ones of the tree (``classes_``), and the log-odds of the classes
+are computed again from their probabilities. A node saves them (``prediction_classes_`` and
+``log_odds``) only when they are different, as for the clusters of
+:class:`~RuleTree.tree.RuleTreeCluster.RuleTreeCluster`. The dictionaries saved by the versions that
+repeated them in every node are still loaded.
 
 .. code-block:: python
 
