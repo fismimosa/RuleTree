@@ -66,7 +66,7 @@ The library provides these components:
      - for each pair of shapelets (partial pivots), whether the instance is closer to the second one
    * - :class:`~RuleTree.stumps.transformers.ProximityPivotTransformer`
      - for each pair of pivots, whether the instance is closer to the second one
-   * - :class:`~RuleTree.stumps.transformers.TfidfTransformer`
+   * - :class:`~RuleTree.stumps.transformers.TextTransformer`
      - the TF-IDF weights of the words of texts
    * - :class:`~RuleTree.stumps.transformers.ObliquePivotTransformer`
      - linear combinations of the distances from the pivots of the node
@@ -91,7 +91,7 @@ A stump on texts
 ----------------
 
 A transformer and a splitter are enough to split on a new data type. With
-:class:`~RuleTree.stumps.transformers.TfidfTransformer`, which turns texts into the TF-IDF weights of
+:class:`~RuleTree.stumps.transformers.TextTransformer`, which turns texts into the TF-IDF weights of
 their words (scikit-learn's ``TfidfVectorizer``), and the splitter of the decision trees, each split is
 a threshold on the weight of a word; the texts are given to the tree as ``X_txt``:
 
@@ -99,13 +99,13 @@ a threshold on the weight of a word; the texts are given to the tree as ``X_txt`
 
    import numpy as np
 
-   from RuleTree.stumps.transformers import TfidfTransformer
+   from RuleTree.stumps.transformers import TextTransformer
 
    texts = np.array(["the team scored a goal", "a late goal in the final", "the goal of the season",
                      "the chef baked bread", "bread with garlic and oil", "warm bread for the soup"])
    labels = np.array(["sport", "sport", "sport", "cooking", "cooking", "cooking"])
 
-   tfidf_stump = Stump(TfidfTransformer(stop_words="english"), ClassificationSplitter())
+   tfidf_stump = Stump(TextTransformer(stop_words="english"), ClassificationSplitter())
    model = RuleTreeClassifier(max_depth=1, random_state=0, base_stumps=tfidf_stump).fit(X_txt=texts, y=labels)
 
    print(model.root.stump.get_rule()["textual_rule"])
@@ -118,7 +118,7 @@ a threshold on the weight of a word; the texts are given to the tree as ``X_txt`
    ['sport' 'cooking']
 
 The vocabulary is learned once, on all the texts given to the tree, and saved with the tree. The
-parameters of ``TfidfTransformer`` (``max_features``, ``ngram_range``, ``stop_words``, ...) are the ones
+parameters of ``TextTransformer`` (``max_features``, ``ngram_range``, ``stop_words``, ...) are the ones
 of ``TfidfVectorizer``.
 
 

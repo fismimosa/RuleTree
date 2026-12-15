@@ -292,5 +292,5 @@ type is not used by any stump, it is ignored with a warning:
    warning: No base stump uses the text data: it will be ignored.
 
 Texts (``X_txt``) are taken by the pivot stumps with an ``embedder`` (see above) and by the stumps
-made of :class:`~RuleTree.stumps.transformers.TfidfTransformer` and a splitter, which split on the
+made of :class:`~RuleTree.stumps.transformers.TextTransformer` and a splitter, which split on the
 TF-IDF weight of a word (see :doc:`extending`).

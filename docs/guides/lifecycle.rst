@@ -89,7 +89,7 @@ share cached values, also when they belong to different stumps. The ones of the 
 - the embeddings of the instances (the pivot stumps with an ``embedder``), computed once per
   instance: the ones of the training set in ``fit``, and the ones of the new instances given to
   ``predict`` or ``apply``, which are added to the cache;
-- the vocabulary and the inverse document frequencies of the texts (``TfidfTransformer``).
+- the vocabulary and the inverse document frequencies of the texts (``TextTransformer``).
 
 .. code-block:: python
 

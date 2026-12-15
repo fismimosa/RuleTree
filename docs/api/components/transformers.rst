@@ -20,4 +20,4 @@ The transformers turn the data of a node into a feature matrix.
    ProximityPivotTransformer
    ProximityTransformer
    ShapeletTransformer
-   TfidfTransformer
+   TextTransformer
