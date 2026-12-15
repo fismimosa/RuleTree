@@ -81,4 +81,4 @@ class XGBoostStumpRegressor(DecisionTreeStumpRegressor):
     @property
     def gain(self):
         """XGBoost gain of the split, used by the gamma pruning of RuleTreeXGBoostRegressor."""
-        return self.splitter_.gain
+        return self.splitter_.gain_

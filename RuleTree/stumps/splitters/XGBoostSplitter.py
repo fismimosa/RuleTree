@@ -42,8 +42,14 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
         XGBoost gain of the split.
     impurity_ : list of float or None
         Not computed (None).
+    gain : float
+        The same as ``gain_``.
     root_similarity, similarity_l, similarity_r : float
         Similarity scores of the node and of the two children.
+
+    Only the attributes of the base splitters (``feature_``, ``threshold_``, ``is_categorical_``, ``gain_``,
+    ``impurity_``) are saved by ``get_state``: ``gain`` and the similarity scores, which only describe the
+    fit, are not set on a splitter restored by ``set_state``.
 
     See Also
     --------
@@ -63,8 +69,6 @@ class XGBoostSplitter(RuleTreeBaseSplitter):
 
     task = MODEL_TYPE_REG
 
-    # also the similarity scores and the gain: gain is used by the gamma pruning of RuleTreeXGBoostRegressor
-    _state = RuleTreeBaseSplitter._state + ('gain', 'root_similarity', 'similarity_l', 'similarity_r')
 
     def __init__(self, lam, approximation=None, n_quantiles=32, min_cover=1, n_jobs=1):
         """Initialize the XGBoostSplitter; see the class documentation for the parameters."""

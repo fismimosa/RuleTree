@@ -203,3 +203,63 @@ def test_stumps_saved_with_the_whole_rule_are_loaded(iris):
     assert np.array_equal(loaded.predict(X), model.predict(X))
     for node_id, node in model.get_predicates().items():
         assert loaded.get_node_by_id(node_id).stump.get_rule() == node.stump.get_rule()
+
+
+def test_loaded_xgboost_tree_prunes_as_the_original(diabetes):
+    """The gain used by the gamma pruning is gain_, saved by every splitter: a loaded tree prunes as the original."""
+    from RuleTree.stumps.regression import XGBoostStumpRegressor
+    from RuleTree.tree.RuleTreeXGBoostRegressor import RuleTreeXGBoostRegressor
+
+    X, y = diabetes
+    y = y - y.mean()
+    model = RuleTreeXGBoostRegressor(max_depth=4, gamma=0, base_stumps=XGBoostStumpRegressor(lam=1),
+                                     random_state=0).fit(X, y)
+    dictionary = json.loads(json.dumps(model.to_dict(), cls=json_numpy_encoder))
+    loaded = RuleTree.from_dict(dictionary)
+
+    for node in dictionary["nodes"]:
+        if not node["is_leaf"]:
+            assert set(node["splitter"]) == {"feature_", "threshold_", "is_categorical_", "gain_", "impurity_"}
+    for node_id, node in model.get_predicates().items():
+        assert loaded.get_node_by_id(node_id).stump.gain == node.stump.gain == node.stump.splitter_.gain_
+
+    for tree in (model, loaded):
+        tree.set_params(gamma=1e4)._gamma_pruning(tree.root)
+    assert model.get_leaf_nodes().keys() == loaded.get_leaf_nodes().keys()
+    assert len(model.get_leaf_nodes()) < 2 ** 4  # the pruning removed some splits
+
+
+def test_pivot_scaler_saves_only_means_and_scales(iris):
+    """The scaler of the pivot stumps saves what transform uses; the dictionaries saved before load too."""
+    from RuleTree.stumps.classification import PivotTreeStumpClassifier
+
+    X, y = iris
+    model = RuleTreeClassifier(max_depth=2, base_stumps=PivotTreeStumpClassifier(), random_state=0).fit(X, y)
+    dictionary = json.loads(json.dumps(model.to_dict(), cls=json_numpy_encoder))
+    scalers = [node["transformer"]["scaler"] for node in dictionary["nodes"] if not node["is_leaf"]]
+    assert scalers and all(set(scaler) == {"mean_", "scale_"} for scaler in scalers)
+
+    loaded = RuleTree.from_dict(dictionary)
+    assert np.array_equal(loaded.predict(X), model.predict(X))
+
+    scaler = model.root.stump.transformer_.scaler_
+    for node in dictionary["nodes"]:  # as saved before: also the variances and the number of instances
+        if not node["is_leaf"]:
+            node["transformer"]["scaler"] |= {"var_": scaler.var_.tolist(), "n_samples_seen_": float(scaler.n_samples_seen_)}
+    assert np.array_equal(RuleTree.from_dict(dictionary).predict(X), model.predict(X))
+
+
+def test_xgboost_tree_saved_with_the_similarity_scores_is_loaded(diabetes):
+    from RuleTree.stumps.regression import XGBoostStumpRegressor
+
+    X, y = diabetes
+    model = RuleTreeRegressor(max_depth=2, base_stumps=XGBoostStumpRegressor(lam=1), random_state=0).fit(X, y)
+    dictionary = json.loads(json.dumps(model.to_dict(), cls=json_numpy_encoder))
+    for node in dictionary["nodes"]:  # as saved before
+        if not node["is_leaf"]:
+            splitter = model.get_node_by_id(node["node_id"]).stump.splitter_
+            node["splitter"] |= {name: getattr(splitter, name)
+                                 for name in ("gain", "root_similarity", "similarity_l", "similarity_r")}
+
+    loaded = RuleTree.from_dict(json.loads(json.dumps(dictionary, cls=json_numpy_encoder)))
+    assert np.allclose(loaded.predict(X), model.predict(X))

@@ -358,7 +358,8 @@ class PivotTransformer(RuleTreeBaseTransformer):
 
 def scaler_state(scaler: StandardScaler) -> dict:
     """
-    JSON-friendly state of a fitted StandardScaler, restored by scaler_from_state.
+    JSON-friendly state of a fitted StandardScaler, restored by scaler_from_state: the means and the
+    scales, all that ``transform`` and ``inverse_transform`` use.
 
     Parameters
     ----------
@@ -374,8 +375,6 @@ def scaler_state(scaler: StandardScaler) -> dict:
     return {
         'mean_': scaler.mean_.tolist(),
         'scale_': scaler.scale_.tolist(),
-        'var_': scaler.var_.tolist(),
-        'n_samples_seen_': scaler.n_samples_seen_
     }
 
 
@@ -397,8 +396,6 @@ def scaler_from_state(state: dict) -> StandardScaler:
     scaler = StandardScaler()
     scaler.mean_ = np.array(state['mean_'])
     scaler.scale_ = np.array(state['scale_'])
-    scaler.var_ = np.array(state['var_'])
-    scaler.n_samples_seen_ = state['n_samples_seen_']
     return scaler
 
 

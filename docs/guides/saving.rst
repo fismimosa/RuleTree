@@ -288,7 +288,7 @@ Each stump saves only the fitted state needed to apply its split:
      - Fitted state
    * - decision tree, XGBoost and fair stumps
      - the feature, the threshold (or the value of a categorical split), the gain and the impurity
-       (the XGBoost splitter also its similarity scores)
+       (the XGBoost splitter does not save its similarity scores, which only describe the fit)
    * - pivot stumps
      - the pivot (an instance of the training set, standardized, with the categorical features
        one-hot encoded), its index, the pivots of the node, the values of the categorical features
