@@ -44,6 +44,49 @@ def test_xgboost_tree_update_statistics(diabetes):
     assert np.allclose(model.predict(X), predictions)  # XGBoost output values, as in fit
 
 
+def xgboost_tree(max_depth, gamma=1e4):
+    return RuleTreeXGBoostRegressor(max_depth=max_depth, gamma=gamma, base_stumps=XGBoostStumpRegressor(lam=1),
+                                    random_state=0)
+
+
+def test_xgboost_tree_partial_fit_prunes_and_sets_the_leaf_values_as_fit(diabetes):
+    """Growing a tree with partial_fit gives the tree that fit grows at once: pruned, with the XGBoost leaf values."""
+    X, y = diabetes
+    y = y - y.mean()
+    full = xgboost_tree(4).fit(X, y)
+    grown = xgboost_tree(2).fit(X, y).set_params(max_depth=4).partial_fit(X, y)
+
+    assert len(full.get_leaf_nodes()) < 2 ** 4  # gamma prunes some splits
+    assert grown.get_leaf_nodes().keys() == full.get_leaf_nodes().keys()
+    assert np.allclose(grown.predict(X), full.predict(X))
+
+    leaves = grown.apply(X)
+    for node_id, leaf in grown.get_leaf_nodes().items():
+        in_leaf = leaves == node_id
+        assert np.isclose(leaf.prediction, y[in_leaf].sum() / (in_leaf.sum() + grown.lam))
+
+
+def test_xgboost_tree_partial_fit_prunes_the_previous_splits(diabetes):
+    """A gamma increased with set_params also prunes the splits of the previous fits."""
+    X, y = diabetes
+    y = y - y.mean()
+    model = xgboost_tree(4, gamma=0).fit(X, y)
+    assert len(model.get_leaf_nodes()) == 2 ** 4
+
+    model.set_params(gamma=1e4).partial_fit(X, y)
+    assert model.get_leaf_nodes().keys() == xgboost_tree(4).fit(X, y).get_leaf_nodes().keys()
+
+    from RuleTree.tree.RuleTreeXGBoostRegressor import EmptyXGBTreeException
+    with pytest.raises(EmptyXGBTreeException):
+        model.set_params(gamma=1e9).partial_fit(X, y)
+
+
+def test_xgboost_tree_partial_fit_of_an_unfitted_tree_is_fit(diabetes):
+    X, y = diabetes
+    y = y - y.mean()
+    assert np.allclose(xgboost_tree(3).partial_fit(X, y).predict(X), xgboost_tree(3).fit(X, y).predict(X))
+
+
 @pytest.mark.parametrize("patience", [1, 3])
 def test_early_stopping_keeps_only_the_estimators_that_improve(diabetes, patience):
     """After early stopping, the last estimator kept decreased the validation error."""

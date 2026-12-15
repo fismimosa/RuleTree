@@ -224,7 +224,7 @@ def test_loaded_xgboost_tree_prunes_as_the_original(diabetes):
         assert loaded.get_node_by_id(node_id).stump.gain == node.stump.gain == node.stump.splitter_.gain_
 
     for tree in (model, loaded):
-        tree.set_params(gamma=1e4)._gamma_pruning(tree.root)
+        tree.set_params(gamma=1e4).partial_fit(X, y)
     assert model.get_leaf_nodes().keys() == loaded.get_leaf_nodes().keys()
     assert len(model.get_leaf_nodes()) < 2 ** 4  # the pruning removed some splits
 

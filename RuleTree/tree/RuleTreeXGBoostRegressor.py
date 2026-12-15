@@ -20,8 +20,8 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
     RuleTreeRegressor with the splits and the leaf values of XGBoost, used as base estimator of
     XGBoostRegressor (fitted on the residuals).
 
-    The splits maximize the XGBoost gain (see XGBoostStumpRegressor); after fit, the splits with a
-    gain lower than ``gamma`` are pruned and each leaf predicts ``sum(w * y) / (sum(w) + lam)``, where w are the
+    The splits maximize the XGBoost gain (see XGBoostStumpRegressor); after fit and partial_fit, the splits
+    with a gain lower than ``gamma`` are pruned and each leaf predicts ``sum(w * y) / (sum(w) + lam)``, where w are the
     sample weights (1 without them).
 
     Parameters
@@ -114,6 +114,47 @@ class RuleTreeXGBoostRegressor(RuleTreeRegressor):
         """
         y = check_target(y)  # also used below to compute the leaf values
         super().fit(X=X, y=y, X_ts=X_ts, X_img=X_img, X_txt=X_txt, sample_weight=sample_weight)
+        return self._prune_and_set_leaf_values(X, y, X_ts, X_img, X_txt, sample_weight)
+
+    def partial_fit(self, X: np.array = None, y: np.array = None,
+                    X_ts=None, X_img=None, X_txt=None, sample_weight=None):
+        """
+        Continue growing the fitted tree (see RuleTree.partial_fit), then, as in fit, prune the splits with a
+        gain lower than gamma (also the ones of the previous fits, e.g. after increasing gamma with set_params)
+        and set the leaf values on the given data.
+
+        Parameters
+        ----------
+        X : numpy.ndarray of shape (n_samples, n_features), default=None
+            Tabular data.
+        y : numpy.ndarray of shape (n_samples,), default=None
+            Target (residuals, in XGBoostRegressor).
+        X_ts, X_img, X_txt : default=None
+            Other data types, see RuleTree.fit.
+        sample_weight : numpy.ndarray of shape (n_samples,), default=None
+            Sample weights, as in fit.
+
+        Returns
+        -------
+        self : RuleTreeXGBoostRegressor
+
+        Raises
+        ------
+        EmptyXGBTreeException
+            If the pruning removes all the splits.
+        """
+        if self.root is None:
+            return self.fit(X=X, y=y, X_ts=X_ts, X_img=X_img, X_txt=X_txt, sample_weight=sample_weight)
+
+        y = check_target(y)
+        super().partial_fit(X=X, y=y, X_ts=X_ts, X_img=X_img, X_txt=X_txt, sample_weight=sample_weight)
+        return self._prune_and_set_leaf_values(X, y, X_ts, X_img, X_txt, sample_weight)
+
+    def _prune_and_set_leaf_values(self, X, y, X_ts, X_img, X_txt, sample_weight):
+        """
+        End of fit and partial_fit: prune the splits with a gain lower than gamma, then set the value of each
+        leaf, ``sum(w * y) / (sum(w) + lam)`` on the instances that reach it.
+        """
         if self._gamma_pruning(self.root).is_leaf():
             raise EmptyXGBTreeException('The value of gamma lead to an empty XGBoostTree.')
 
