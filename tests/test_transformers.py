@@ -211,6 +211,33 @@ def test_oblique_transformer(transformer, iris_mixed):
     assert np.allclose(loaded.transform(X), transformer.transform(X))
 
 
+@pytest.mark.parametrize("transformer, n_used", [(HouseholderTransformer(), None),
+                                                 (BivariateTransformer(n_orientations=6), 2)],
+                         ids=["Householder", "Bivariate"])
+def test_oblique_select_keeps_only_the_combined_features(transformer, n_used, iris):
+    """After select, only the features with a non-zero coefficient in the chosen direction are kept and saved."""
+    X, y = iris
+    transformer.fit(X, y, context=None, node_id=None, cache=None)
+    X_transformed = transformer.transform(X)
+    column = X_transformed.shape[1] - 1
+    features, coefficients = transformer.combination(column)
+    n_nonzero = np.count_nonzero(transformer.coefficients_[:, column])
+
+    transformer.select(column)
+    assert len(transformer.num_pre_transformed_) == transformer.coefficients_.shape[0] == (n_used or n_nonzero)
+    assert transformer.combination(0) == (features, coefficients)
+    assert np.allclose(transformer.transform(X)[:, 0], X_transformed[:, column])
+    assert len(json_round_trip(transformer.get_state())["num_pre_transformed"]) == len(transformer.num_pre_transformed_)
+
+    # a state saved before select dropped the features: all of them, with zero coefficients, still loads
+    old = {"num_pre_transformed": [0, 1, 2, 3], "coefficients": np.zeros((4, 1)).tolist()}
+    for feature, coefficient in zip(features, coefficients):
+        old["coefficients"][feature][0] = coefficient
+    loaded = sklearn.clone(transformer).set_state(old)
+    assert np.allclose(loaded.transform(X), transformer.transform(X))
+    assert loaded.feature_id(0) == transformer.feature_id(0)
+
+
 def test_householder_transformer_reflects_the_principal_component():
     """The reflection maps the principal component of the node onto an axis."""
     rng = np.random.default_rng(0)
@@ -346,9 +373,15 @@ def test_oblique_pivot_transformer(oblique_split_type, iris):
     assert transformer.select(column) == 0
     assert transformer.feature_id(0) == pivots
     assert np.allclose(transformer.transform(X)[:, 0], X_transformed[:, column])
+    # only the pivots combined by the chosen direction are kept (two for a bivariate direction)
+    assert sorted(int(name) for name in transformer.candidate_names_) == sorted(pivots)
+    assert len(transformer.candidates_) == len(transformer.candidate_labels_) == len(pivots)
+    if oblique_split_type == "bivariate":
+        assert len(pivots) == 2
 
     loaded = sklearn.clone(transformer).set_state(json_round_trip(transformer.get_state()))
     assert np.allclose(loaded.transform(X), transformer.transform(X))
+    assert len(loaded.candidates_) == len(pivots) and loaded.feature_id(0) == pivots
 
 
 def test_pivots_do_not_depend_on_the_scale_of_the_features():

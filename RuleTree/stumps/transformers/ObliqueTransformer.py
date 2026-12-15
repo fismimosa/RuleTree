@@ -25,7 +25,8 @@ class ObliqueTransformer(RuleTreeBaseTransformer, ABC):
     categorical_ : list of int
         Categorical columns of the feature matrix (none).
     num_pre_transformed_ : list of int
-        Numerical columns of the data, the inputs of the combinations.
+        Numerical columns of the data, the inputs of the combinations (after ``select``, only the ones
+        combined by the chosen direction).
     coefficients_ : numpy.ndarray of shape (n_numerical_features, n_directions)
         Coefficients of each direction (only the chosen one after ``select``).
 
@@ -129,7 +130,8 @@ class ObliqueTransformer(RuleTreeBaseTransformer, ABC):
 
     def select(self, feature):
         """
-        Keep only the chosen direction.
+        Keep only the chosen direction, and only the features it combines (the ones with a non-zero
+        coefficient: e.g. two for a bivariate direction).
 
         Parameters
         ----------
@@ -141,7 +143,10 @@ class ObliqueTransformer(RuleTreeBaseTransformer, ABC):
         feature : int
             Always 0: the projection on the only direction kept.
         """
-        self.coefficients_ = self.coefficients_[:, [feature]]
+        column = self.coefficients_[:, feature]
+        used = np.flatnonzero(column != 0)  # the features with a zero coefficient do not change the projection
+        self.num_pre_transformed_ = [self.num_pre_transformed_[i] for i in used]
+        self.coefficients_ = column[used, None]
         self.numerical_, self.categorical_ = [0], []
         return 0
 

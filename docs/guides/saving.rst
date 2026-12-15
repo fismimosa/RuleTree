@@ -291,9 +291,9 @@ Each stump saves only the fitted state needed to apply its split:
    * - proximity pivot stumps
      - the two pivots of the split and their indices, the pivots of the node, the scaler
    * - oblique pivot stumps
-     - all the candidate pivots of the node, the scaler and the coefficients of the combination
+     - the pivots combined by the split, the scaler and the coefficients of the combination
    * - oblique stumps
-     - the numerical features and the coefficients of the combination
+     - the features combined by the split and their coefficients
    * - shapelet and proximity stumps
      - the shapelets (subsequences of the training series) of the split: one for the shapelet
        stumps, two for the proximity stumps

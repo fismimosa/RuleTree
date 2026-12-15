@@ -59,7 +59,8 @@ class ObliquePivotTransformer(PivotTransformer):
     categorical_ : list of int
         Categorical columns of the feature matrix (none).
     candidates_ : numpy.ndarray of shape (n_candidates, n_numerical_features)
-        The candidate pivots, standardized.
+        The candidate pivots, standardized (after ``select``, only the pivots combined by the chosen
+        direction).
     candidate_names_ : numpy.ndarray of shape (n_candidates,)
         Indices of the candidate pivots in the training set.
     oblique_ : HouseholderTransformer or BivariateTransformer
@@ -189,7 +190,7 @@ class ObliquePivotTransformer(PivotTransformer):
 
     def select(self, feature):
         """
-        Keep only the chosen direction.
+        Keep only the chosen direction and the candidate pivots it combines.
 
         Parameters
         ----------
@@ -202,6 +203,12 @@ class ObliquePivotTransformer(PivotTransformer):
             Always 0: the projection on the only direction kept.
         """
         feature = self.oblique_.select(feature)
+        # the oblique transformer keeps only the distances it combines: keep only those pivots
+        used = list(self.oblique_.num_pre_transformed_)
+        self.candidates_ = self.candidates_[used]
+        self.candidate_names_ = self.candidate_names_[used]
+        self.candidate_labels_ = self.candidate_labels_[used]
+        self.oblique_.num_pre_transformed_ = list(range(len(used)))
         self._keep_media(self.combination(feature)[0])
         self.numerical_, self.categorical_ = [0], []
         return feature
