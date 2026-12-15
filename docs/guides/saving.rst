@@ -308,6 +308,9 @@ Each stump saves only the fitted state needed to apply its split:
        stumps, two for the proximity stumps
    * - partial pivot and partial proximity stumps
      - the partial pivots (values of some features of training instances)
+   * - stumps on texts (``TextTransformer``)
+     - the word of the split for counts and frequencies; the whole vocabulary and its inverse document
+       frequencies for the TF-IDF weights, which are normalized over all the words of a text
 
 .. warning::
 

@@ -293,4 +293,4 @@ type is not used by any stump, it is ignored with a warning:
 
 Texts (``X_txt``) are taken by the pivot stumps with an ``embedder`` (see above) and by the stumps
 made of :class:`~RuleTree.stumps.transformers.TextTransformer` and a splitter, which split on the
-TF-IDF weight of a word (see :doc:`extending`).
+weight of a word: TF-IDF, count or frequency (see :doc:`extending`).

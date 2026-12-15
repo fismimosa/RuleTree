@@ -67,7 +67,7 @@ The library provides these components:
    * - :class:`~RuleTree.stumps.transformers.ProximityPivotTransformer`
      - for each pair of pivots, whether the instance is closer to the second one
    * - :class:`~RuleTree.stumps.transformers.TextTransformer`
-     - the TF-IDF weights of the words of texts
+     - the weights of the words of texts: TF-IDF, counts or frequencies
    * - :class:`~RuleTree.stumps.transformers.ObliquePivotTransformer`
      - linear combinations of the distances from the pivots of the node
    * - **Splitter**
@@ -91,9 +91,10 @@ A stump on texts
 ----------------
 
 A transformer and a splitter are enough to split on a new data type. With
-:class:`~RuleTree.stumps.transformers.TextTransformer`, which turns texts into the TF-IDF weights of
-their words (scikit-learn's ``TfidfVectorizer``), and the splitter of the decision trees, each split is
-a threshold on the weight of a word; the texts are given to the tree as ``X_txt``:
+:class:`~RuleTree.stumps.transformers.TextTransformer`, which turns texts into the weights of their
+words (by default the TF-IDF weights of scikit-learn's ``TfidfVectorizer``), and the splitter of the
+decision trees, each split is a threshold on the weight of a word; the texts are given to the tree as
+``X_txt``:
 
 .. code-block:: python
 
@@ -120,6 +121,27 @@ a threshold on the weight of a word; the texts are given to the tree as ``X_txt`
 The vocabulary is learned once, on all the texts given to the tree, and saved with the tree. The
 parameters of ``TextTransformer`` (``max_features``, ``ngram_range``, ``stop_words``, ...) are the ones
 of ``TfidfVectorizer``.
+
+``weighting`` chooses the weight of a word in a text: ``"tfidf"`` (the default), ``"count"``, the
+number of its occurrences, or ``"frequency"``, the occurrences divided by the number of words of the
+text. In a split on one word the inverse document frequency does not change the split (it multiplies
+all the values of the word by the same number), so the TF-IDF weight differs from the count only by
+its normalization over the words of the text, which ``"frequency"`` does too. The TF-IDF weights of a
+text are normalized over the whole vocabulary, which each split must save; a count or a frequency needs
+only its word, the only one saved:
+
+.. code-block:: python
+
+   for weighting in ("count", "frequency"):
+       stump = Stump(TextTransformer(weighting=weighting, stop_words="english"), ClassificationSplitter())
+       model = RuleTreeClassifier(max_depth=1, random_state=0, base_stumps=stump).fit(X_txt=texts, y=labels)
+       print(model.root.stump.get_rule()["textual_rule"], model.root.stump.transformer_.get_state())
+
+.. code-block:: text
+   :caption: Output
+
+   count(goal) <= 0.5 {'vocabulary': ['goal']}
+   freq(goal) <= 0.167 {'vocabulary': ['goal']}
 
 
 A transformer without fitted state

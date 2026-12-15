@@ -473,3 +473,122 @@ def test_text_transformer_old_name():
     old = saved.replace("TextTransformer.TextTransformer", "TfidfTransformer.TfidfTransformer")  # as saved before
     loaded = RuleTree.from_dict(json.loads(old))
     assert np.array_equal(loaded.predict(X_txt=texts), model.predict(X_txt=texts))
+
+
+TEXTS = np.array(["the team scored a goal", "a late goal in the final goal", "the team won the final",
+                  "the chef baked bread", "bread with garlic and oil and bread", "the chef cooked the soup"] * 5)
+TEXT_LABELS = np.array([0, 0, 0, 1, 1, 1] * 5)
+
+
+def test_text_transformer_counts_and_frequencies():
+    """count: the occurrences of each word (or sequence); frequency: divided by the words of the text."""
+    from sklearn.feature_extraction.text import CountVectorizer
+
+    from RuleTree.stumps.transformers import TextTransformer
+
+    texts = np.array(list(TEXTS[:6]) + ["the and a", ""])  # only stop words, no words at all
+    kwargs = {"ngram_range": (1, 2), "stop_words": "english"}
+    counts = TextTransformer(weighting="count", **kwargs).fit(texts, None, data_type="text", context=None,
+                                                              node_id=None, cache=None)
+    expected = CountVectorizer(**kwargs).fit(texts)
+    assert counts.vocabulary_ == expected.get_feature_names_out().tolist() and counts.idf_ is None
+    assert np.array_equal(counts.transform(texts), expected.transform(texts).toarray())
+
+    frequencies = TextTransformer(weighting="frequency", **kwargs).fit(texts, None, data_type="text", context=None,
+                                                                       node_id=None, cache=None)
+    words = np.array([len(CountVectorizer(stop_words="english").build_analyzer()(text)) for text in texts])
+    assert words.tolist() == [3, 4, 3, 3, 4, 3, 0, 0]  # the words without the stop words, not the sequences
+    with np.errstate(invalid="ignore", divide="ignore"):
+        expected_frequencies = np.nan_to_num(counts.transform(texts) / words[:, None])
+    assert np.allclose(frequencies.transform(texts), expected_frequencies)
+    assert np.all(frequencies.transform(texts)[-2:] == 0)
+
+
+@pytest.mark.parametrize("weighting, name", [("count", "count(goal)"), ("frequency", "freq(goal)")])
+def test_text_transformer_select_keeps_only_the_word(weighting, name):
+    """With counts and frequencies the state after select is the chosen word, and the values do not change."""
+    from RuleTree.stumps.transformers import TextTransformer
+
+    transformer = TextTransformer(weighting=weighting).fit(TEXTS, TEXT_LABELS, data_type="text", context=None,
+                                                           node_id=None, cache=None)
+    column = transformer.vocabulary_.index("goal")
+    values = transformer.transform(TEXTS)[:, column]
+    assert transformer.feature_id(column) == name
+
+    assert transformer.select(column) == 0
+    assert transformer.vocabulary_ == ["goal"] and transformer.numerical_ == [0]
+    assert np.allclose(transformer.transform(TEXTS)[:, 0], values)
+    assert transformer.get_state() == {"vocabulary": ["goal"]} and transformer.feature_id(0) == name
+
+    loaded = sklearn.clone(transformer).set_state(json_round_trip(transformer.get_state()))
+    assert np.allclose(loaded.transform(TEXTS), transformer.transform(TEXTS))
+
+
+def test_text_transformer_tfidf_keeps_the_vocabulary():
+    from RuleTree.stumps.transformers import TextTransformer
+
+    transformer = TextTransformer().fit(TEXTS, TEXT_LABELS, data_type="text", context=None, node_id=None, cache=None)
+    vocabulary, values = list(transformer.vocabulary_), transformer.transform(TEXTS)
+    assert transformer.select(3) == 3
+    assert transformer.vocabulary_ == vocabulary and np.allclose(transformer.transform(TEXTS), values)
+    assert set(transformer.get_state()) == {"vocabulary", "idf"}
+
+
+@pytest.mark.parametrize("weighting", ["tfidf", "count", "frequency"])
+def test_text_transformer_in_a_tree(weighting):
+    from RuleTree.stumps.Stump import Stump
+    from RuleTree.stumps.splitters import ClassificationSplitter
+    from RuleTree.stumps.transformers import TextTransformer
+    from RuleTree.tree.RuleTree import RuleTree
+
+    stump = Stump(TextTransformer(weighting=weighting), ClassificationSplitter())
+    model = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    dictionary = json_round_trip(model.to_dict())
+    loaded = RuleTree.from_dict(dictionary)
+
+    assert np.mean(model.predict(X_txt=TEXTS) == TEXT_LABELS) == 1.0
+    assert np.array_equal(loaded.predict(X_txt=TEXTS), model.predict(X_txt=TEXTS))
+    assert loaded.get_rules()["textual_rule"] == model.get_rules()["textual_rule"]
+    states = [node["transformer"] for node in dictionary["nodes"] if not node["is_leaf"]]
+    if weighting == "tfidf":
+        assert all(len(state["vocabulary"]) > 1 and "idf" in state for state in states)
+    else:
+        assert all(set(state) == {"vocabulary"} and len(state["vocabulary"]) == 1 for state in states)
+        prefix = {"count": "count(", "frequency": "freq("}[weighting]
+        assert model.get_rules()["textual_rule"].startswith(prefix)
+
+
+def test_text_transformer_saved_before_weighting_is_tfidf():
+    """A tree saved before the parameter weighting existed is loaded with the TF-IDF weights, as it was fitted."""
+    from RuleTree.stumps.Stump import Stump
+    from RuleTree.stumps.splitters import ClassificationSplitter
+    from RuleTree.stumps.transformers import TextTransformer
+    from RuleTree.tree.RuleTree import RuleTree
+
+    stump = Stump(TextTransformer(), ClassificationSplitter())
+    model = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    old = json_round_trip(model.to_dict())
+
+    def remove_weighting(value):  # the parameters of the transformers, wherever they are saved
+        if isinstance(value, dict):
+            if value.get("__estimator__", "").endswith("TextTransformer"):
+                assert value["params"].pop("weighting") == "tfidf"
+            for item in value.values():
+                remove_weighting(item)
+        elif isinstance(value, list):
+            for item in value:
+                remove_weighting(item)
+
+    remove_weighting(old)
+    assert '"weighting"' not in json.dumps(old)
+
+    loaded = RuleTree.from_dict(old)
+    assert loaded.root.stump.transformer_.weighting == "tfidf"
+    assert np.array_equal(loaded.predict(X_txt=TEXTS), model.predict(X_txt=TEXTS))
+
+
+def test_text_transformer_invalid_weighting():
+    from RuleTree.stumps.transformers import TextTransformer
+
+    with pytest.raises(ValueError, match="weighting must be one of"):
+        TextTransformer(weighting="bm25").fit(TEXTS, TEXT_LABELS, context=None, node_id=None, cache=None)
