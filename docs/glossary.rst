@@ -66,8 +66,10 @@ Glossary
       right child of ``"Rl"``, and so on.
 
    cache
-      Values computed once on the training set and shared by the stumps of a tree, such as the
-      distance matrix of the pivot stumps (``cache_``). See :doc:`guides/lifecycle`.
+      Values computed once on the training set and shared by the stumps of a tree (``cache_``), such
+      as the distance matrix of the pivot stumps, so that the nodes do not compute them again. It
+      can always be computed again: ``to_dict`` does not save it, ``pickle`` does. See
+      :doc:`guides/lifecycle`.
 
    extra
       A group of optional dependencies, installed with ``pip install "RuleTree[name]"``: e.g.

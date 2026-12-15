@@ -244,8 +244,12 @@ only to build it:
 - the training data: the pivot and shapelet stumps save only their pivots and shapelets (see
   below), and the distance matrix of the pivot stumps is not saved;
 - the cache of the stumps (``cache_``, see :doc:`lifecycle`) and the candidate splits
-  (``candidate_splits_``), which are computed again at the next ``fit`` or ``partial_fit``;
+  (``candidate_splits_``), which are computed again when needed, at the next ``fit`` or
+  ``partial_fit``;
 - the state of the random generator of the tree.
+
+This is the difference from ``pickle``, which saves the whole Python object, these values included
+(see `to_dict or pickle`_).
 
 The pivots of the pivot stumps on time series, images and texts are saved also as given to ``fit``,
 so a loaded tree draws them with ``plot_tree(show_media=True)`` (see :doc:`inspecting`). An
@@ -272,7 +276,7 @@ and it can be grown further with ``partial_fit``:
 
 Since the random generator is not saved, a loaded tree that chooses its stumps at random among
 several ones (``stump_selection="random"``) can choose differently, in ``partial_fit``, from the
-original tree.
+original tree: a tree saved with ``pickle`` chooses as the original one.
 
 
 What the stumps save
@@ -374,20 +378,92 @@ that JSON cannot represent:
 list ``STUMPS`` tests its saving.
 
 
-Limits
-------
+to_dict or pickle
+-----------------
 
-The ensembles (:doc:`ensembles`) have no ``to_dict``. They, like the trees, can be saved with
-``pickle`` or ``joblib``, which save the whole Python object.
+A tree can also be saved with ``pickle`` (or ``joblib``), which saves the whole Python object. The
+two ways save different things on purpose:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
+
+   * -
+     - ``to_dict``
+     - ``pickle``
+   * - what is saved
+     - what the tree needs to predict and to be described: parameters, nodes, fitted state of the
+       stumps
+     - everything, also the cache of the stumps (``cache_``), the candidate splits and the state of
+       the random generator
+   * - after loading
+     - the cache is computed again when a stump needs it (``partial_fit``), and a random choice of
+       the stumps can differ from the original tree
+     - ``partial_fit`` and the predictions reuse the cache, without computing it again, and the
+       random choices go on as in the original tree
+   * - size
+     - grows with the number of nodes
+     - also the cache, which can grow with the training set: e.g. the distance matrix of the pivot
+       stumps has ``n_samples ** 2`` values
+   * - format
+     - JSON: readable, from any language, and safe to load
+     - Python objects: only with compatible versions of RuleTree and of its dependencies, and only
+       from a trusted source
+
+Use ``to_dict`` to keep, share or inspect a tree, and ``pickle`` to stop and resume the work on a
+tree (or an ensemble) without computing its cache again. The pickle of a tree with pivot stumps
+contains their distance matrix:
+
+.. code-block:: python
+
+   import pickle
+
+   from RuleTree.stumps.classification import PivotTreeStumpClassifier
+
+   pivot_model = RuleTreeClassifier(max_depth=2, base_stumps=PivotTreeStumpClassifier(), random_state=0).fit(X, y)
+   values = pivot_model.get_cache(pivot_model.root.stump.transformer_.cache_namespace())
+   distances = next(value[2] for key, value in values.items() if key[0] == "pivot")
+   print("distance matrix:", distances.shape)
+
+   copy = pickle.loads(pickle.dumps(pivot_model))
+   print("cache in the copy:", copy.cache_.keys() == pivot_model.cache_.keys())
+
+.. code-block:: text
+   :caption: Output
+
+   distance matrix: (150, 150)
+   cache in the copy: True
+
+When the tree will not be grown further, empty the cache with ``clear_cache`` before pickling it: the
+pickle keeps only what ``to_dict`` saves, plus the candidate splits and the random generator, and
+the loaded tree computes the cache again if it needs it:
+
+.. code-block:: python
+
+   size = len(pickle.dumps(pivot_model))
+   pivot_model.clear_cache()
+   print("much smaller without the cache:", len(pickle.dumps(pivot_model)) < size / 5)
+
+.. code-block:: text
+   :caption: Output
+
+   much smaller without the cache: True
+
+In the ensembles each tree has its own cache: the pickle of a boosting of pivot trees contains a
+distance matrix for each of them.
 
 .. warning::
 
    A pickle file must come from a trusted source, and is loaded only with compatible versions of
    RuleTree and of its dependencies.
 
-.. code-block:: python
 
-   import pickle
+Limits
+------
+
+The ensembles (:doc:`ensembles`) have no ``to_dict``: they are saved with ``pickle`` or ``joblib``.
+
+.. code-block:: python
 
    from sklearn.datasets import load_diabetes
 

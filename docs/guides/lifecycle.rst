@@ -74,13 +74,22 @@ instance reaches predicts ``nan``.
 The cache of the stumps
 -----------------------
 
-Some stumps compute values on the whole training set that every split can reuse: the types of
-the features, or the distance matrix of the pivot stumps. The tree passes its cache (``cache_``)
-to every stump, transformer and splitter, and each decides whether and how to use it: the
-transformers of the library store the values under their own namespace, ``cache_namespace()``
-(the class name and a hash of the hyperparameters), so that only the transformers of the same
-class with the same hyperparameters share cached values, also when they belong to different
-stumps:
+Some stumps compute values on the whole training set that every split can reuse, so that they are
+computed once per tree instead of once per node. The tree passes its cache (``cache_``) to every
+stump, transformer and splitter, in ``fit``, ``partial_fit``, ``update_statistics``, ``predict``
+and ``apply``, and each decides whether and how to use it: the transformers of the library store
+the values under their own namespace, ``cache_namespace()`` (the class name and a hash of the
+hyperparameters), so that only the transformers of the same class with the same hyperparameters
+share cached values, also when they belong to different stumps. The ones of the library cache:
+
+- the types of the features of each data type (the matrix, oblique and pivot transformers);
+- the distance matrix of the whole training set, the values of the categorical features and the
+  scaler (the pivot stumps): the matrix has ``n_samples ** 2`` values, so it is by far the largest
+  value of the cache;
+- the embeddings of the instances (the pivot stumps with an ``embedder``), computed once per
+  instance: the ones of the training set in ``fit``, and the ones of the new instances given to
+  ``predict`` or ``apply``, which are added to the cache;
+- the vocabulary and the inverse document frequencies of the texts (``TfidfTransformer``).
 
 .. code-block:: python
 
@@ -98,8 +107,10 @@ stumps:
    True PivotTransformer
    ['feature_types', 'pivot']
 
-The cache is emptied by ``fit`` and kept by ``partial_fit``, so that growing a tree does not
-recompute it.
+The cache is emptied by ``fit`` and kept afterwards, so that growing a tree (``partial_fit``),
+recomputing its statistics and predicting do not recompute it. Since the embeddings of the new
+instances are added to it, the cache of a tree with an ``embedder`` grows with the instances
+predicted.
 
 .. warning::
 
@@ -116,4 +127,8 @@ recompute it.
 
    {}
 
-The cache is not saved by ``to_dict``.
+The cache is only a way to avoid computing the same values again: a stump must work also
+without it, computing what it needs, as it does in a tree loaded with ``from_dict``, after
+``clear_cache``, and outside a tree (``cache=None``). So the cache is not saved by ``to_dict``,
+whereas ``pickle`` saves it with the rest of the tree, so that a loaded tree goes on without
+computing it again; ``clear_cache`` before pickling leaves it out (see :doc:`saving`).

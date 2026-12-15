@@ -81,7 +81,8 @@ class RuleTree(RuleTreeBase, ABC):
         Pairs (stump, data type) usable on the training data, with their probability:
         ``(probability, stump, data_type)``.
     cache_ : dict
-        Values cached by the stumps during fit (see :meth:`get_cache`).
+        Values cached by the stumps, e.g. the distance matrix of the pivot stumps (see :meth:`get_cache`).
+        Saved by ``pickle``, not by :meth:`to_dict`.
 
     See Also
     --------
@@ -204,9 +205,16 @@ class RuleTree(RuleTreeBase, ABC):
 
     def get_cache(self, namespace: str) -> dict:
         """
-        Dictionary where the stumps store values shared among the splits, e.g. embeddings of the whole
-        data set. The cache is cleared at every :meth:`fit`, kept by :meth:`partial_fit`, and can be
-        cleared manually with :meth:`clear_cache`.
+        Dictionary where the stumps store values shared among the splits, e.g. the distance matrix of the
+        pivot stumps or the embeddings of the instances. The cache is emptied at every :meth:`fit` and
+        kept afterwards: :meth:`partial_fit`, :meth:`update_statistics`, :meth:`predict` and :meth:`apply`
+        reuse it (the pivot stumps with an embedder add to it the embeddings of the new instances). It
+        can be emptied with :meth:`clear_cache`.
+
+        The cache only avoids computing the same values again: a stump must work also without it (in a
+        tree loaded with :meth:`from_dict`, after :meth:`clear_cache`, outside a tree). It is not saved
+        by :meth:`to_dict`, and it is saved by ``pickle``, so that a pickled tree goes on without
+        computing it again (see :doc:`/guides/saving`).
 
         Parameters
         ----------
@@ -233,7 +241,11 @@ class RuleTree(RuleTreeBase, ABC):
         return self.cache_
 
     def clear_cache(self):
-        """Remove all the values cached by the stumps (see :meth:`get_cache`)."""
+        """
+        Remove all the values cached by the stumps (see :meth:`get_cache`): before :meth:`partial_fit` on
+        data different from the ones of :meth:`fit`, or before pickling a tree that will not be grown
+        further, whose cache can be large (e.g. ``n_samples ** 2`` distances for the pivot stumps).
+        """
         self.cache_ = {}
 
     def _set_classes(self, y):
