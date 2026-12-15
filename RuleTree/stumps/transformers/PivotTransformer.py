@@ -70,9 +70,10 @@ class PivotTransformer(RuleTreeBaseTransformer):
     candidates_ : numpy.ndarray of shape (n_candidates, n_encoded_features)
         The candidate pivots (only the chosen one after ``select``), encoded and standardized.
     candidate_names_ : numpy.ndarray of shape (n_candidates,)
-        Indices of the candidate pivots in the training set.
+        Indices of the candidate pivots in the training set (only the chosen one after ``select``).
     candidate_labels_ : numpy.ndarray of shape (n_candidates,)
-        Target of the candidate pivots (not saved by get_state).
+        Target of the candidate pivots (only the chosen one after ``select``). Not saved by get_state:
+        it is used only to choose the pivots.
     pivots_ : dict
         Indices in the training set of the ``descriptives``, ``discriminatives`` and ``candidates``
         pivots of the node (all of them, also after ``select``).
@@ -286,6 +287,7 @@ class PivotTransformer(RuleTreeBaseTransformer):
         """
         self.candidates_ = self.candidates_[[feature]]
         self.candidate_names_ = self.candidate_names_[[feature]]
+        self.candidate_labels_ = self.candidate_labels_[[feature]]
         self._keep_media(self.candidate_names_)
         self.numerical_, self.categorical_ = [0], []
         return 0

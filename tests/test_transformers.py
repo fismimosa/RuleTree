@@ -63,9 +63,13 @@ def test_pivot_transformer(iris):
 
     name = transformer.feature_id(1)
     distances = transformer.transform(X)[:, 1]
+    label = transformer.candidate_labels_[1]
     assert transformer.select(1) == 0
     assert transformer.feature_id(0) == name
     assert np.allclose(transformer.transform(X)[:, 0], distances)
+    # only the chosen pivot is kept, also its target
+    assert len(transformer.candidates_) == len(transformer.candidate_names_) == len(transformer.candidate_labels_) == 1
+    assert transformer.candidate_labels_[0] == label == y[int(name)]
 
     loaded = sklearn.clone(transformer).set_state(json_round_trip(transformer.get_state()))
     assert np.allclose(loaded.transform(X), transformer.transform(X))
