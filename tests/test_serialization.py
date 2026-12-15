@@ -171,3 +171,35 @@ def test_parameters_with_tuples_and_classes():
     loaded = _params_from_dict(json.loads(json.dumps(_params_to_dict(params), cls=json_numpy_encoder)))
 
     assert loaded == params and isinstance(loaded["ngram_range"], tuple)
+
+
+def test_stump_saves_only_the_text_of_its_rule(iris):
+    """The rule of a saved stump is its text: the feature, the threshold, ... are in the state of the splitter."""
+    X, y = iris
+    model = RuleTreeClassifier(max_depth=2, random_state=0).fit(X, y)
+    dictionary = json.loads(json.dumps(model.to_dict(), cls=json_numpy_encoder))
+
+    for node in dictionary["nodes"]:
+        if node["is_leaf"]:
+            continue
+        rule = model.get_node_by_id(node["node_id"]).stump.get_rule(float_precision=None)
+        assert node["textual_rule"] == rule["textual_rule"]
+        assert not {"blob_rule", "not_textual_rule", "not_blob_rule", "feature_name", "feature_idx", "threshold",
+                    "is_categorical", "impurity"} & node.keys()
+        assert node["splitter"]["feature_"] == rule["feature_idx"] and node["splitter"]["threshold_"] == rule["threshold"]
+
+
+def test_stumps_saved_with_the_whole_rule_are_loaded(iris):
+    """The dictionaries saved before, with all the rule (as get_rule) in every stump, still load."""
+    X, y = iris
+    model = RuleTreeClassifier(max_depth=2, random_state=0).fit(X, y)
+    dictionary = model.to_dict()
+    for node in dictionary["nodes"]:
+        if not node["is_leaf"]:
+            stump = model.get_node_by_id(node["node_id"]).stump
+            node |= stump.get_rule(float_precision=None) | {"impurity": stump.impurity}
+
+    loaded = RuleTree.from_dict(json.loads(json.dumps(dictionary, cls=json_numpy_encoder)))
+    assert np.array_equal(loaded.predict(X), model.predict(X))
+    for node_id, node in model.get_predicates().items():
+        assert loaded.get_node_by_id(node_id).stump.get_rule() == node.stump.get_rule()

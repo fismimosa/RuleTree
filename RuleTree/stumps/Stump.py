@@ -308,23 +308,23 @@ class Stump(RuleTreeBaseStump):
 
     def node_to_dict(self):
         """
-        Dictionary representation of the stump: constructor arguments and, if fitted, the rule, the
-        data type and the state of the transformer and of the splitter.
+        Dictionary representation of the stump: constructor arguments and, if fitted, the data type,
+        the state of the transformer and of the splitter (all that :meth:`dict_to_node` needs) and the
+        rule as text (``textual_rule``, not rounded), to read the split without loading the tree. The
+        other parts of the rule (feature, threshold, ...) are in the state of the splitter, or computed
+        again by ``get_rule`` once the stump is loaded.
         """
         args = _params_to_dict(self.get_params(deep=False))
+        node_dict = {"stump_type": self.__class__.__module__, "stump_class": self.__class__.__name__, "args": args}
         if not self._is_fitted():
-            return {"stump_type": self.__class__.__module__, "stump_class": self.__class__.__name__, "args": args}
+            return node_dict
 
-        rule = self.get_rule(float_precision=None)
-        rule["stump_type"] = self.__class__.__module__
-        rule["stump_class"] = self.__class__.__name__
-        rule["data_type"] = self.data_type_
-        rule["impurity"] = self.impurity
-        rule["args"] = args
-        rule["transformer"] = self.transformer_.get_state()
-        rule["splitter"] = self.splitter_.get_state()
-
-        return rule
+        return node_dict | {
+            "textual_rule": self.get_rule(float_precision=None)["textual_rule"],
+            "data_type": self.data_type_,
+            "transformer": self.transformer_.get_state(),
+            "splitter": self.splitter_.get_state(),
+        }
 
     @classmethod
     def dict_to_node(cls, node_dict):

@@ -188,10 +188,10 @@ parameters, as in ``base_stumps``, the dictionary of a fitted stump has:
 - ``data_type``: the type of data the stump was fitted on (see :doc:`multimodal`);
 - ``transformer`` and ``splitter``: the fitted state of the two components, needed to apply the
   split (see `What the stumps save`_);
-- ``impurity``: the impurity of the node and of the two children;
-- the rule of the split, as returned by ``get_rule`` without rounding (``textual_rule``,
-  ``threshold``, ``feature_idx``, ...). The rule is saved to be read without loading the tree:
-  ``from_dict`` does not use it.
+- ``textual_rule``: the rule of the split as text, as returned by ``get_rule`` without rounding.
+  It is saved to be read without loading the tree: ``from_dict`` does not use it. The other parts
+  of the rule are not repeated: the feature, the threshold, the gain and the impurity are in the
+  state of the splitter, and ``get_rule`` computes the whole rule once the tree is loaded.
 
 The stump has no identifier of its own in the dictionary: when the tree is loaded, it gets the
 ``node_id`` of its node back in ``node_id_`` (see :doc:`extending`).
