@@ -145,6 +145,35 @@ only its word, the only one saved:
    count(goal) <= 0.5 {'vocabulary': ['goal']}
    freq(goal) <= 0.167 {'vocabulary': ['goal']}
 
+The vocabulary and the inverse document frequencies are learned on all the texts given to the tree
+(``fit_on="all"``, the default) or on the texts of each node (``fit_on="node"``): then the vocabulary
+of a node has the most frequent words of its texts, and a node can split on a word that is not among
+the most frequent ones of the whole data set. The counts of all the words in all the texts are computed
+once and cached in the tree; the vocabulary of each node is derived from them, as scikit-learn would
+learn it on the texts of the node alone. Here with at most two words per vocabulary:
+
+.. code-block:: python
+
+   texts3 = np.concatenate([texts, ["the vote in parliament", "a new law on the vote", "the minister and the vote"]])
+   labels3 = np.concatenate([labels, ["politics"] * 3])
+
+   for fit_on in ("all", "node"):
+       stump = Stump(TextTransformer(weighting="count", stop_words="english", max_features=2, fit_on=fit_on),
+                     ClassificationSplitter())
+       model = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=stump).fit(X_txt=texts3, y=labels3)
+       print(fit_on, [node.stump.get_rule()["textual_rule"] for node in model.get_predicates().values()])
+
+.. code-block:: text
+   :caption: Output
+
+   all ['count(goal) <= 0.5', 'count(bread) <= 0.5']
+   node ['count(goal) <= 0.5', 'count(vote) <= 0.5']
+
+With ``fit_on="all"`` the vocabulary of the tree is *goal* and *bread*; with ``fit_on="node"`` the
+texts not about sport have their own vocabulary, *bread* and *vote*, and the split on *vote* separates
+politics from cooking. Each node saves its own vocabulary (with counts and frequencies, only the word of
+the split).
+
 Transformers can also be chained with
 :class:`~RuleTree.stumps.transformers.TransformerPipeline`: each step transforms the feature matrix of
 the previous one. With an oblique transformer after ``TextTransformer``, a split is a linear combination

@@ -721,3 +721,129 @@ def test_pipeline_invalid_steps(steps, message):
         steps = [TextTransformer(), TextTransformer()]
     with pytest.raises(ValueError, match=message):
         TransformerPipeline(steps).fit(TEXTS, TEXT_LABELS, context=None, node_id=None, cache=None)
+
+
+def random_texts(n=300, seed=0):
+    """Texts of random words, the first ones more frequent (w0 the most), with some stop words."""
+    rng = np.random.default_rng(seed)
+    words = [f"w{i}" for i in range(120)] + ["the", "and", "of", "a"]
+    weights = 1 / np.arange(1, len(words) + 1)
+    p = weights / weights.sum()
+    return np.array([" ".join(rng.choice(words, size=rng.integers(0, 12), p=p)) for _ in range(n)]), rng
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"max_features": 20}, {"max_features": 15, "min_df": 3},
+                                    {"max_features": 40, "min_df": 0.03}, {"ngram_range": (1, 2), "max_features": 30},
+                                    {"stop_words": "english", "max_features": 25}])
+@pytest.mark.parametrize("weighting", ["tfidf", "count"])
+def test_text_transformer_fit_on_node_as_scikit_learn(kwargs, weighting):
+    """The vocabulary and the idf of a node are the ones of scikit-learn's vectorizers fitted on its texts alone."""
+    from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+
+    from RuleTree.stumps.transformers import TextTransformer
+
+    texts, rng = random_texts()
+    cache = {}
+    for _ in range(5):  # nodes of the same tree: the counts are computed once
+        idx = np.sort(rng.choice(len(texts), size=rng.integers(30, 200), replace=False))
+        transformer = TextTransformer(weighting=weighting, fit_on="node", **kwargs).fit(
+            texts, None, idx, data_type="text", context=None, node_id=None, cache=cache)
+        params = {"max_features": 1000} | kwargs  # the default of TextTransformer
+        expected = (TfidfVectorizer if weighting == "tfidf" else CountVectorizer)(**params).fit(texts[idx])
+        assert transformer.vocabulary_ == expected.get_feature_names_out().tolist()
+        assert np.allclose(transformer.transform(texts), expected.transform(texts).toarray())
+        if weighting == "tfidf":
+            assert np.allclose(transformer.idf_, expected.idf_)
+
+    (namespace, values), = cache.items()
+    assert [key[0] for key in values] == ["counts"]  # no vocabulary of a node in the cache
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"max_features": 20, "min_df": 2}, {"ngram_range": (1, 2)}])
+def test_text_transformer_fit_on_all_as_scikit_learn(kwargs):
+    """fit_on='all' (the default): the vocabulary of all the texts, whatever the node."""
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    from RuleTree.stumps.transformers import TextTransformer
+
+    texts, _ = random_texts()
+    cache = {}
+    first = TextTransformer(**kwargs).fit(texts, None, np.arange(50), data_type="text", context=None, node_id=None,
+                                          cache=cache)
+    second = TextTransformer(**kwargs).fit(texts, None, np.arange(50, 80), data_type="text", context=None,
+                                           node_id=None, cache=cache)
+    expected = TfidfVectorizer(**({"max_features": 1000} | kwargs)).fit(texts)
+    assert first.vocabulary_ == expected.get_feature_names_out().tolist() and np.allclose(first.idf_, expected.idf_)
+    assert second.vocabulary_ is first.vocabulary_  # shared, not copied
+
+
+@pytest.mark.parametrize("weighting", ["tfidf", "count", "frequency"])
+def test_text_transformer_fit_on_node_in_a_tree(weighting):
+    """Each node has the vocabulary of its texts, saved with it."""
+    import pickle
+
+    from sklearn.feature_extraction.text import CountVectorizer
+
+    from RuleTree.stumps.transformers import TextTransformer
+    from RuleTree.tree.RuleTree import RuleTree
+
+    texts, rng = random_texts(400)
+    has = lambda word: np.array([word in text.split() for text in texts])
+    y = ((has("w0") & has("w3")) | (~has("w0") & has("w5"))).astype(int)  # w5 matters where w0 is not
+    stump = Stump(TextTransformer(weighting=weighting, max_features=10, fit_on="node"), ClassificationSplitter())
+    model = RuleTreeClassifier(max_depth=3, random_state=0, base_stumps=stump).fit(X_txt=texts, y=y)
+
+    assert len(model.get_predicates()) > 1
+    root, left = model.root, model.root.node_l
+    assert not left.is_leaf()
+    values = root.stump.transformer_.transform(texts)[:, root.stump.splitter_.feature_]
+    texts_left = texts[values <= root.stump.splitter_.threshold_]
+    for node, node_texts in ((root, texts), (left, texts_left)):  # the vocabulary of the texts of the node
+        expected = CountVectorizer(max_features=10).fit(node_texts).get_feature_names_out().tolist()
+        transformer = sklearn.clone(node.stump.transformer_).fit(
+            texts, None, np.flatnonzero(np.isin(texts, node_texts)) if node is left else None, data_type="text",
+            context=None, node_id=None, cache=None)
+        assert transformer.vocabulary_ == expected
+        assert set(node.stump.transformer_.vocabulary_) <= set(expected)  # after select: the chosen word(s)
+
+    dictionary = json_round_trip(model.to_dict())
+    assert dictionary["args"]["base_stumps"][0][1]["args"]["transformer"]["params"]["fit_on"] == "node"
+    new_texts, _ = random_texts(50, seed=1)
+    for loaded in (RuleTree.from_dict(dictionary), pickle.loads(pickle.dumps(model))):
+        assert np.array_equal(loaded.predict(X_txt=texts), model.predict(X_txt=texts))
+        assert np.array_equal(loaded.predict(X_txt=new_texts), model.predict(X_txt=new_texts))
+        assert loaded.get_rules()["textual_rule"] == model.get_rules()["textual_rule"]
+
+
+def test_text_transformer_invalid_fit_on():
+    from RuleTree.stumps.transformers import TextTransformer
+
+    with pytest.raises(ValueError, match="fit_on must be one of"):
+        TextTransformer(fit_on="leaf").fit(TEXTS, TEXT_LABELS, context=None, node_id=None, cache=None)
+
+
+@pytest.mark.parametrize("fit_on", ["all", "node"])
+def test_text_transformer_without_words(fit_on):
+    """Texts without words (only stop words): no split, the node becomes a leaf."""
+    from RuleTree.stumps.transformers import TextTransformer
+
+    with pytest.raises(NoSplitFoundWarning):
+        TextTransformer(stop_words="english", fit_on=fit_on).fit(np.array(["the and of", "a the"]), None,
+                                                                 data_type="text", context=None, node_id=None,
+                                                                 cache={})
+
+
+def test_text_transformer_node_without_words():
+    """With fit_on='node', a node whose texts have only stop words has no split; the other nodes have."""
+    from RuleTree.stumps.transformers import TextTransformer
+
+    texts, cache = np.array(["the and of", "a the", "goal and bread", "of the"]), {}
+    transformer = TextTransformer(stop_words="english", fit_on="node")
+    with pytest.raises(NoSplitFoundWarning):
+        sklearn.clone(transformer).fit(texts, None, np.array([0, 1, 3]), data_type="text", context=None,
+                                       node_id=None, cache=cache)
+    fitted = sklearn.clone(transformer).fit(texts, None, np.array([2]), data_type="text", context=None,
+                                            node_id=None, cache=cache)
+    assert fitted.vocabulary_ == ["bread", "goal"]
+    assert TextTransformer(stop_words="english").fit(texts, None, np.array([0, 1, 3]), data_type="text",
+                                                     context=None, node_id=None, cache={}).vocabulary_ == ["bread", "goal"]
