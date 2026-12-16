@@ -2,6 +2,7 @@ import json
 
 import numpy as np
 import pytest
+from sklearn.base import BaseEstimator
 from sklearn.datasets import load_wine
 from sklearn.metrics import pairwise_distances
 
@@ -178,3 +179,27 @@ def test_image_embedder_inside_the_stump():
     assert loaded.root.stump.embedder.get_params() == embedder.get_params()
     assert np.array_equal(loaded.root.stump.transformer_.media_[loaded.root.stump.get_pivots()["used"]],
                           images[model.root.stump.get_pivots()["used"]])
+
+
+TEXTS = np.array(["the team scored a goal", "a late goal in the final goal", "the team won the final",
+                  "the chef baked bread", "bread with garlic and oil and bread", "the chef cooked the soup"] * 5)
+TEXT_LABELS = np.array([0, 0, 0, 1, 1, 1] * 5)
+
+
+class WordCountEmbedder(BaseEstimator):
+    """A stateless embedder of texts: the number of words and of characters."""
+
+    def fit(self, X=None, y=None):
+        return self
+
+    def transform(self, X):
+        return np.array([[len(str(text).split()), len(str(text))] for text in X], dtype=float)
+
+
+def test_embedder_of_a_loaded_tree_predicts_more_times():
+    """A loaded tree has an empty cache: the embeddings of new instances go there, and predict works every time."""
+    stump = PivotTreeStumpClassifier(embedder=WordCountEmbedder(), random_state=0)
+    model = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    loaded = RuleTree.from_dict(json_round_trip(model.to_dict()))
+    for _ in range(2):
+        assert np.array_equal(loaded.predict(X_txt=TEXTS), model.predict(X_txt=TEXTS))

@@ -242,9 +242,10 @@ class PivotTransformer(RuleTreeBaseTransformer):
 
     def _embeddings(self, cache):
         """Instance (its key) -> embedding: in the cache of the tree if there is one, else in the transformer."""
-        if cache:
+        if cache is not None:  # also an empty cache, e.g. of a tree loaded with from_dict
             return cache.setdefault("pivot embeddings by instance", {})
-        return self.__dict__.setdefault("_embeddings", {})  # not a parameter nor a fitted attribute
+        # not a parameter nor a fitted attribute; not named _embeddings, which would hide this method
+        return self.__dict__.setdefault("_embeddings_by_instance", {})
 
     def _new_vectors(self, X, cache=None):
         """
