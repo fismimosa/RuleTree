@@ -354,13 +354,15 @@ def _params_to_dict(params: dict) -> dict:
     """
     Constructor parameters as a JSON-friendly dictionary: estimators (e.g. components) by type and parameters,
     functions and classes (e.g. the ``dtype`` of a vectorizer) by name, tuples as ``{"__tuple__": [...]}`` (JSON
-    has only lists).
+    has only lists), lists item by item (e.g. the steps of a TransformerPipeline).
     """
     def to_dict(value):
         if isinstance(value, BaseEstimator):
             return _estimator_to_dict(value)
         if isinstance(value, tuple):
             return {"__tuple__": [to_dict(item) for item in value]}
+        if isinstance(value, list):
+            return [to_dict(item) for item in value]
         return _function_to_dict(value) if inspect.isfunction(value) or isinstance(value, type) else value
 
     return {name: to_dict(value) for name, value in params.items()}
@@ -373,6 +375,8 @@ def _params_from_dict(params: dict) -> dict:
             return _estimator_from_dict(value)
         if isinstance(value, dict) and "__tuple__" in value:
             return tuple(from_dict(item) for item in value["__tuple__"])
+        if isinstance(value, list):
+            return [from_dict(item) for item in value]
         return _function_from_dict(value) if isinstance(value, dict) and "__function__" in value else value
 
     return {name: from_dict(value) for name, value in params.items()}

@@ -173,6 +173,23 @@ def test_parameters_with_tuples_and_classes():
     assert loaded == params and isinstance(loaded["ngram_range"], tuple)
 
 
+def test_parameters_with_lists_of_estimators():
+    """A list of estimators (e.g. the steps of a pipeline) is saved item by item, also inside tuples."""
+    from RuleTree.stumps.Stump import _params_from_dict, _params_to_dict
+    from RuleTree.stumps.transformers import HouseholderTransformer, TextTransformer
+
+    params = {"steps": [TextTransformer(weighting="count", ngram_range=(1, 2)), HouseholderTransformer(tau=0.1)],
+              "nested": ([TextTransformer()], 3)}
+
+    loaded = _params_from_dict(json.loads(json.dumps(_params_to_dict(params), cls=json_numpy_encoder)))
+
+    assert isinstance(loaded["steps"], list) and isinstance(loaded["nested"], tuple)
+    assert [type(step) for step in loaded["steps"]] == [TextTransformer, HouseholderTransformer]
+    assert loaded["steps"][0].get_params() == params["steps"][0].get_params()
+    assert loaded["steps"][1].get_params() == params["steps"][1].get_params()
+    assert isinstance(loaded["nested"][0][0], TextTransformer) and loaded["nested"][1] == 3
+
+
 def test_stump_saves_only_the_text_of_its_rule(iris):
     """The rule of a saved stump is its text: the feature, the threshold, ... are in the state of the splitter."""
     X, y = iris
