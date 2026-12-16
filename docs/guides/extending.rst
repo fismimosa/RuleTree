@@ -68,6 +68,8 @@ The library provides these components:
      - for each pair of pivots, whether the instance is closer to the second one
    * - :class:`~RuleTree.stumps.transformers.TextTransformer`
      - the weights of the words of texts: TF-IDF, counts or frequencies
+   * - :class:`~RuleTree.stumps.transformers.TransformerPipeline`
+     - transformers applied one after the other, e.g. oblique directions on the weights of words
    * - :class:`~RuleTree.stumps.transformers.ObliquePivotTransformer`
      - linear combinations of the distances from the pivots of the node
    * - **Splitter**
@@ -142,6 +144,40 @@ only its word, the only one saved:
 
    count(goal) <= 0.5 {'vocabulary': ['goal']}
    freq(goal) <= 0.167 {'vocabulary': ['goal']}
+
+Transformers can also be chained with
+:class:`~RuleTree.stumps.transformers.TransformerPipeline`: each step transforms the feature matrix of
+the previous one. With an oblique transformer after ``TextTransformer``, a split is a linear combination
+of the weights of a few words; each split keeps, and saves, only the words of its combination (with
+``"tfidf"``, the whole vocabulary, as above). The steps before the last are the same in every node:
+they are fitted once, on all the instances. The Householder directions come from the principal
+component of the node, without the labels: with few texts they separate the training set but may not
+generalize, as any split on so few instances.
+
+.. code-block:: python
+
+   from RuleTree.stumps.transformers import HouseholderTransformer, TransformerPipeline
+
+   pipeline = TransformerPipeline([TextTransformer(weighting="count", stop_words="english"),
+                                   HouseholderTransformer(random_state=0)])
+   model = RuleTreeClassifier(max_depth=1, random_state=0,
+                              base_stumps=Stump(pipeline, ClassificationSplitter())).fit(X_txt=texts, y=labels)
+
+   print(model.root.stump.get_rule()["textual_rule"])
+   print(model.root.stump.transformer_.get_state()["steps"][0])
+   print(model.predict(X_txt=np.array(["a goal in the last minute", "bread and butter"])))
+
+.. code-block:: text
+   :caption: Output
+
+   0.553 * count(bread) + 0.803 * count(goal) <= 0.678
+   {'vocabulary': ['bread', 'goal']}
+   ['sport' 'cooking']
+
+The steps after the first take feature matrices (tabular data); the rules name the features as the
+steps do (``RuleTreeBaseTransformer.describe``). A step can keep only the columns used by the next one
+by defining ``used_inputs``, ``keep_outputs`` and ``renumber_inputs`` (see
+:class:`~RuleTree.base.RuleTreeBaseTransformer.RuleTreeBaseTransformer`).
 
 
 A transformer without fitted state

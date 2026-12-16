@@ -21,3 +21,4 @@ The transformers turn the data of a node into a feature matrix.
    ProximityTransformer
    ShapeletTransformer
    TextTransformer
+   TransformerPipeline

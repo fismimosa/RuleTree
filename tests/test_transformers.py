@@ -592,3 +592,132 @@ def test_text_transformer_invalid_weighting():
 
     with pytest.raises(ValueError, match="weighting must be one of"):
         TextTransformer(weighting="bm25").fit(TEXTS, TEXT_LABELS, context=None, node_id=None, cache=None)
+
+
+def text_pipeline(weighting="frequency", second=None):
+    from RuleTree.stumps.transformers import TextTransformer, TransformerPipeline
+
+    return TransformerPipeline([TextTransformer(weighting=weighting),
+                                second if second is not None else HouseholderTransformer(random_state=0)])
+
+
+@pytest.mark.parametrize("weighting, prefix", [("frequency", "freq("), ("count", "count(")])
+def test_pipeline_text_oblique_in_a_tree(weighting, prefix):
+    """Oblique splits on the weights of words: each node keeps (and saves) only the words of its combination."""
+    import pickle
+
+    from RuleTree.tree.RuleTree import RuleTree
+
+    stump = Stump(text_pipeline(weighting), ClassificationSplitter())
+    model = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    assert np.mean(model.predict(X_txt=TEXTS) == TEXT_LABELS) == 1.0
+
+    for node in model.get_predicates().values():
+        text, oblique = node.stump.transformer_.steps_
+        assert prefix in node.stump.get_rule()["textual_rule"]
+        assert oblique.num_pre_transformed_ == list(range(len(text.vocabulary_)))
+        words = [f"{prefix}{word})" for word in text.vocabulary_]
+        assert all(word in node.stump.get_rule()["textual_rule"] for word in words)
+
+    dictionary = json_round_trip(model.to_dict())
+    states = [node["transformer"]["steps"][0] for node in dictionary["nodes"] if not node["is_leaf"]]
+    assert all(set(state) == {"vocabulary"} and 1 <= len(state["vocabulary"]) <= 3 for state in states)
+    new_texts = np.array(["a goal in the last minute", "bread and butter", "the final"])
+    for loaded in (RuleTree.from_dict(dictionary), pickle.loads(pickle.dumps(model))):
+        assert np.array_equal(loaded.predict(X_txt=TEXTS), model.predict(X_txt=TEXTS))
+        assert np.array_equal(loaded.predict(X_txt=new_texts), model.predict(X_txt=new_texts))
+        assert loaded.get_rules()["textual_rule"] == model.get_rules()["textual_rule"]
+
+
+def test_pipeline_select_keeps_the_values():
+    """Outside a tree: after select the chosen column is the same, computed from the words kept."""
+    pipeline = text_pipeline().fit(TEXTS, TEXT_LABELS, data_type="text", context=None, node_id=None, cache=None)
+    column = 3
+    values, name = pipeline.transform(TEXTS)[:, column], pipeline.feature_id(column)
+
+    assert pipeline.select(column) == 0
+    assert np.allclose(pipeline.transform(TEXTS)[:, 0], values) and pipeline.feature_id(0) == name
+    assert pipeline.numerical_ == [0] and pipeline.categorical_ == []
+
+
+def test_pipeline_tfidf_keeps_the_vocabulary():
+    """The TF-IDF weights are normalized over all the words: the whole vocabulary stays."""
+    pipeline = text_pipeline("tfidf").fit(TEXTS, TEXT_LABELS, data_type="text", context=None, node_id=None,
+                                          cache=None)
+    vocabulary, values = list(pipeline.steps_[0].vocabulary_), pipeline.transform(TEXTS)[:, 2]
+    pipeline.select(2)
+    assert pipeline.steps_[0].vocabulary_ == vocabulary
+    assert np.allclose(pipeline.transform(TEXTS)[:, 0], values)
+
+
+def test_pipeline_bivariate_on_texts():
+    from RuleTree.stumps.transformers import TextTransformer, TransformerPipeline
+
+    pipeline = TransformerPipeline([TextTransformer(weighting="count", max_features=8),
+                                    BivariateTransformer(tree_params={"random_state": 0})])
+    stump = Stump(pipeline, ClassificationSplitter())
+    model = RuleTreeClassifier(max_depth=1, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    assert len(model.root.stump.transformer_.steps_[0].vocabulary_) <= 2
+    assert np.mean(model.predict(X_txt=TEXTS) == TEXT_LABELS) > 0.8
+
+
+def test_pipeline_first_steps_fitted_once():
+    """The steps before the last are fitted once per tree, and each node has its own copy."""
+    stump = Stump(text_pipeline(), ClassificationSplitter())
+    model = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    pipeline = model.root.stump.transformer_
+    cached = [value for key, value in model.get_cache(pipeline.cache_namespace()).items() if key[0] == "step"]
+    assert len(cached) == 1
+    text, matrix = cached[0]
+    assert matrix.shape == (len(TEXTS), len(text.vocabulary_)) and text is not pipeline.steps_[0]
+    assert len(text.vocabulary_) > len(pipeline.steps_[0].vocabulary_)  # the copy of the node was reduced
+
+
+def test_pipeline_of_one_step_is_the_step():
+    from RuleTree.stumps.transformers import TextTransformer, TransformerPipeline
+
+    alone = RuleTreeClassifier(max_depth=2, random_state=0,
+                               base_stumps=Stump(TextTransformer(weighting="count"), ClassificationSplitter()))
+    piped = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=Stump(
+        TransformerPipeline([TextTransformer(weighting="count")]), ClassificationSplitter()))
+    alone.fit(X_txt=TEXTS, y=TEXT_LABELS)
+    piped.fit(X_txt=TEXTS, y=TEXT_LABELS)
+    assert piped.get_rules()["textual_rule"] == alone.get_rules()["textual_rule"]
+    assert np.array_equal(piped.predict(X_txt=TEXTS), alone.predict(X_txt=TEXTS))
+
+
+def test_pipeline_names_the_columns_of_tabular_data(iris):
+    """The default name of a step: an integer feature id is a column of its input, X_<index> for the data."""
+    from RuleTree.stumps.transformers import TransformerPipeline
+
+    X, y = iris
+    pipeline = TransformerPipeline([MatrixTransformer(), HouseholderTransformer(random_state=0)])
+    model = RuleTreeClassifier(max_depth=2, random_state=0,
+                               base_stumps=Stump(pipeline, ClassificationSplitter())).fit(X, y)
+    assert model.score(X, y) > 0.9
+    assert all("X_" in rule for rule in model.get_rules()["textual_rule"].split("\n") if "<=" in rule)
+    assert pipeline.supported_data_types == tuple(MatrixTransformer().supported_data_types)  # the first step
+
+
+def test_pipeline_parameters():
+    from RuleTree.stumps.transformers import TextTransformer, TransformerPipeline
+
+    pipeline = text_pipeline("count")
+    clone = sklearn.clone(pipeline)
+    assert clone.steps is not pipeline.steps and clone.steps[0] is not pipeline.steps[0]
+    assert clone.steps[0].get_params() == pipeline.steps[0].get_params()
+    assert pipeline.supported_data_types == ("text",) and not pipeline.refit_after_select
+    assert TransformerPipeline([TextTransformer()]).cache_namespace() != TransformerPipeline(
+        [TextTransformer(weighting="count")]).cache_namespace()
+
+
+@pytest.mark.parametrize("steps, message", [([], "at least one step"),
+                                            (None, "at least one step"),
+                                            ("text-text", "does not take feature matrices")])
+def test_pipeline_invalid_steps(steps, message):
+    from RuleTree.stumps.transformers import TextTransformer, TransformerPipeline
+
+    if steps == "text-text":
+        steps = [TextTransformer(), TextTransformer()]
+    with pytest.raises(ValueError, match=message):
+        TransformerPipeline(steps).fit(TEXTS, TEXT_LABELS, context=None, node_id=None, cache=None)

@@ -204,6 +204,27 @@ class TextTransformer(RuleTreeBaseTransformer):
         self._set_vocabulary([self.vocabulary_[feature]], None)
         return 0
 
+    def keep_outputs(self, columns):
+        """
+        In a TransformerPipeline, keep only the words used by the next step (e.g. the words combined by an
+        oblique direction), with ``"count"`` and ``"frequency"``; with ``"tfidf"`` the whole vocabulary is
+        kept, since the weights of a text are normalized over all its words.
+
+        Parameters
+        ----------
+        columns : list of int
+            Columns (words) used by the next step.
+
+        Returns
+        -------
+        kept : bool
+            Whether only those words are kept.
+        """
+        if self.weighting == "tfidf":
+            return False
+        self._set_vocabulary([self.vocabulary_[c] for c in columns], None)
+        return True
+
     def feature_id(self, feature):
         """
         The word of a feature, as shown in the rules: the word with ``"tfidf"``, ``count(word)`` and

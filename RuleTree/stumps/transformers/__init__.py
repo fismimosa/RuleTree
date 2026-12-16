@@ -10,9 +10,11 @@ from .PartialProximityTransformer import PartialProximityTransformer
 from .ProximityPivotTransformer import ProximityPivotTransformer
 from .ObliquePivotTransformer import ObliquePivotTransformer
 from .TextTransformer import TextTransformer
+from .TransformerPipeline import TransformerPipeline
 from .TfidfTransformer import TfidfTransformer  # old name of TextTransformer, not in __all__
 
 __all__ = ["MatrixTransformer", "PivotTransformer", "ShapeletTransformer", "PartialPivotTransformer",
            "ObliqueTransformer", "HouseholderTransformer", "BivariateTransformer",
            "ProximityTransformer", "PartialProximityTransformer",
-           "ProximityPivotTransformer", "ObliquePivotTransformer", "TextTransformer"]
+           "ProximityPivotTransformer", "ObliquePivotTransformer", "TextTransformer",
+           "TransformerPipeline"]

@@ -200,6 +200,48 @@ class ObliqueTransformer(RuleTreeBaseTransformer, ABC):
         """
         return tuple(self.combination(feature)[0])
 
+    def describe(self, feature, input_name):
+        """
+        Name of a direction in a TransformerPipeline: the combination of the names of its inputs, e.g.
+        ``0.707 * freq(goal) - 0.707 * freq(bread)``.
+
+        Parameters
+        ----------
+        feature : int
+            Column of the feature matrix.
+        input_name : callable
+            ``input_name(column)``: name of a column of the input.
+
+        Returns
+        -------
+        name : str
+        """
+        from RuleTree.stumps.ObliqueTreeStump import format_combination  # it imports the oblique transformers
+
+        features, coefficients = self.combination(feature)
+        return format_combination([input_name(f) for f in features], coefficients)
+
+    def used_inputs(self):
+        """
+        Columns of the input combined by the directions (after select, by the chosen one).
+
+        Returns
+        -------
+        columns : list of int
+        """
+        return [int(f) for f in self.num_pre_transformed_]
+
+    def renumber_inputs(self, columns):
+        """
+        The previous step of a TransformerPipeline now returns only ``columns``: refer to them by position.
+
+        Parameters
+        ----------
+        columns : list of int
+            The columns of used_inputs.
+        """
+        self.num_pre_transformed_ = [list(columns).index(f) for f in self.num_pre_transformed_]
+
     def get_state(self):
         """
         Fitted state: the numerical features and the coefficients of the directions.

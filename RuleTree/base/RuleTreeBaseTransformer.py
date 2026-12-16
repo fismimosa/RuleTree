@@ -217,6 +217,77 @@ class RuleTreeBaseTransformer(BaseEstimator, ABC):
         """
         return feature
 
+    def describe(self, feature: int, input_name) -> str:
+        """
+        Name of a feature in the rules when the transformer is a step of a TransformerPipeline, given the
+        names of the columns of its input (the output of the previous step).
+
+        The default implementation is :meth:`feature_id`: a string as it is, an integer as a column of
+        the input (e.g. the columns of the data kept by MatrixTransformer).
+
+        Parameters
+        ----------
+        feature : int
+            Column of the feature matrix.
+        input_name : callable
+            ``input_name(column)``: name of a column of the input, e.g. ``"X_3"`` or ``"freq(goal)"``.
+
+        Returns
+        -------
+        name : str
+        """
+        feature_id = self.feature_id(feature)
+        if isinstance(feature_id, (int, np.integer)):
+            return input_name(int(feature_id))
+        return str(feature_id)
+
+    def used_inputs(self):
+        """
+        Columns of the input still used by :meth:`transform` after :meth:`select`, in a TransformerPipeline:
+        the previous step can then keep only those (see :meth:`keep_outputs`). The default implementation
+        is None: all the columns.
+
+        Returns
+        -------
+        columns : list of int or None
+        """
+        return None
+
+    def keep_outputs(self, columns: list) -> bool:
+        """
+        In a TransformerPipeline, keep only the columns of the feature matrix used by the next step, which
+        then calls :meth:`renumber_inputs`. The default implementation keeps everything.
+
+        Parameters
+        ----------
+        columns : list of int
+            Columns of the feature matrix used by the next step, sorted.
+
+        Returns
+        -------
+        kept : bool
+            True if :meth:`transform` now returns only those columns, in that order.
+        """
+        return False
+
+    def renumber_inputs(self, columns: list):
+        """
+        In a TransformerPipeline, the previous step now returns only ``columns`` (see :meth:`keep_outputs`):
+        refer to them by their new positions. Needed only by the transformers that define
+        :meth:`used_inputs`.
+
+        Parameters
+        ----------
+        columns : list of int
+            The columns of :meth:`used_inputs`, which are now the columns ``0, ..., len(columns) - 1``.
+
+        Raises
+        ------
+        NotImplementedError
+            If the transformer defines used_inputs but not this method.
+        """
+        raise NotImplementedError(f"{self.__class__.__name__} defines used_inputs but not renumber_inputs")
+
     def get_state(self) -> dict:
         """
         Fitted state needed by :meth:`transform`. The default implementation is an empty state.

@@ -311,6 +311,9 @@ Each stump saves only the fitted state needed to apply its split:
    * - stumps on texts (``TextTransformer``)
      - the word of the split for counts and frequencies; the whole vocabulary and its inverse document
        frequencies for the TF-IDF weights, which are normalized over all the words of a text
+   * - stumps with a ``TransformerPipeline``
+     - the state of each step, after each step has kept only the columns used by the next one (e.g.
+       the words of an oblique combination)
    * - pivot stumps with an ``embedder``
      - a pretrained or stateless embedder only by its parameters (it is fitted again without data);
        a transformer of the library, such as ``TextTransformer``, also with its state (for TF-IDF, the
