@@ -32,8 +32,9 @@ class ObliquePivotTreeStumpClassifier(ObliquePivotTreeStump, DecisionTreeStumpCl
     embedder : transformer, default=None
         Transformer of the data into vectors, e.g. ``RuleTree.utils.embeddings.ImageEmbedder`` or
         ``TextEmbedder`` (with it, also texts are supported): the distances (``distance_measure``) are
-        computed on the standardized embeddings. Pretrained or stateless (see PivotTransformer). If None,
-        time series and images are flattened.
+        computed on the standardized embeddings. Pretrained or stateless, or a transformer of the library
+        fitted on the data, e.g. ``TextTransformer`` (see PivotTransformer). If None, time series and images
+        are flattened.
     oblique_split_type : {'householder', 'bivariate'}, default='householder'
         How the oblique directions are chosen (see ObliqueDecisionTreeStumpClassifier).
     max_oblique_features : int, default=2

@@ -184,6 +184,43 @@ def test_image_embedder_inside_the_stump():
 TEXTS = np.array(["the team scored a goal", "a late goal in the final goal", "the team won the final",
                   "the chef baked bread", "bread with garlic and oil and bread", "the chef cooked the soup"] * 5)
 TEXT_LABELS = np.array([0, 0, 0, 1, 1, 1] * 5)
+TEXT_STUMPS = [PivotTreeStumpClassifier] + STUMPS
+TEXT_IDS = ["Pivot"] + IDS
+
+
+@pytest.mark.parametrize("stump_class", TEXT_STUMPS, ids=TEXT_IDS)
+def test_text_pivots_with_a_text_transformer(stump_class):
+    """A TextTransformer as embedder: fitted on the texts and saved with each stump, so a loaded tree predicts the same."""
+    import pickle
+
+    from RuleTree.stumps.transformers import TextTransformer
+
+    stump = stump_class(embedder=TextTransformer(), standardize=False, random_state=0)
+    assert "text" in stump.supported_data_types
+    model = RuleTreeClassifier(max_depth=2, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    assert np.mean(model.predict(X_txt=TEXTS) == TEXT_LABELS) == 1.0
+
+    root = model.root.stump
+    embedder = root.transformer_.embedder_
+    vocabulary, _ = model.get_cache(embedder.cache_namespace())[("tfidf", f"text, {embedder.cache_namespace()}")]
+    assert isinstance(embedder, TextTransformer) and embedder.vocabulary_ == vocabulary  # learned once, in the cache
+    assert "P_" in root.get_rule()["textual_rule"] and root.get_pivots()["used"]
+
+    dictionary = json_round_trip(model.to_dict())
+    state = dictionary["nodes"][0]["transformer"]
+    assert state["embedder"]["vocabulary"] == embedder.vocabulary_ and "idf" in state["embedder"]
+    for loaded in (RuleTree.from_dict(dictionary), pickle.loads(pickle.dumps(model))):
+        new_texts = np.array(["a goal in the last minute", "bread and butter", "the final"])
+        assert np.array_equal(loaded.predict(X_txt=TEXTS), model.predict(X_txt=TEXTS))
+        assert np.array_equal(loaded.predict(X_txt=new_texts), model.predict(X_txt=new_texts))
+
+
+def test_text_transformer_embedder_needs_the_data():
+    """Outside fit, a stump with a TextTransformer as embedder cannot embed: there is no vocabulary."""
+    from RuleTree.stumps.transformers import PivotTransformer, TextTransformer
+
+    with pytest.raises(RuntimeError, match="needs the data"):
+        PivotTransformer(embedder=TextTransformer())._embedder()
 
 
 class WordCountEmbedder(BaseEstimator):
@@ -194,6 +231,16 @@ class WordCountEmbedder(BaseEstimator):
 
     def transform(self, X):
         return np.array([[len(str(text).split()), len(str(text))] for text in X], dtype=float)
+
+
+def test_pretrained_embedder_is_not_saved():
+    """A pretrained (or stateless) embedder is fitted again without data when loaded: nothing saved."""
+    stump = PivotTreeStumpClassifier(embedder=WordCountEmbedder(), random_state=0)
+    model = RuleTreeClassifier(max_depth=1, random_state=0, base_stumps=stump).fit(X_txt=TEXTS, y=TEXT_LABELS)
+    dictionary = json_round_trip(model.to_dict())
+    assert "embedder" not in dictionary["nodes"][0]["transformer"]
+    loaded = RuleTree.from_dict(dictionary)
+    assert np.array_equal(loaded.predict(X_txt=TEXTS), model.predict(X_txt=TEXTS))
 
 
 def test_embedder_of_a_loaded_tree_predicts_more_times():

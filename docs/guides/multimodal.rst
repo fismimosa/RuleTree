@@ -263,6 +263,35 @@ stateless transformer, e.g. ``sklearn.feature_extraction.text.HashingVectorizer`
 training set are computed once, and the pivots are still kept, and drawn, as images or texts. The
 example notebook on pivot trees and data types shows all of them.
 
+The embedder can also be a transformer of the library fitted on the data, such as
+:class:`~RuleTree.stumps.transformers.TextTransformer`: the pivots are then compared by the TF-IDF
+weights of their words (or by their counts or frequencies). It is fitted on all the texts given to the
+tree, and each stump saves it with its pivots: for TF-IDF, the whole vocabulary, since the distance
+uses all the words. ``standardize=False`` keeps the weights as they are; the z-score would give every
+word the same weight:
+
+.. code-block:: python
+
+   from RuleTree.stumps.transformers import TextTransformer
+
+   texts = np.array(["the team scored a goal", "a late goal in the final", "the goal of the season",
+                     "the chef baked bread", "bread with garlic and oil", "warm bread for the soup"])
+   labels = np.array(["sport", "sport", "sport", "cooking", "cooking", "cooking"])
+
+   stump = PivotTreeStumpClassifier(embedder=TextTransformer(stop_words="english"), standardize=False,
+                                    random_state=0)
+   model = RuleTreeClassifier(max_depth=1, random_state=0, base_stumps=stump).fit(X_txt=texts, y=labels)
+
+   pivot = model.root.stump.get_pivots()["used"]  # the index of a training text
+   print(model.root.stump.get_rule()["textual_rule"], "-", texts[pivot])
+   print(model.predict(X_txt=np.array(["a goal in the last minute", "bread and butter"])))
+
+.. code-block:: text
+   :caption: Output
+
+   P_2 <= 1.319 - the goal of the season
+   ['sport' 'cooking']
+
 
 Unsupported data
 ----------------

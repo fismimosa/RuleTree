@@ -4,7 +4,8 @@ import numpy as np
 
 from RuleTree.stumps.transformers.BivariateTransformer import BivariateTransformer
 from RuleTree.stumps.transformers.HouseholderTransformer import HouseholderTransformer
-from RuleTree.stumps.transformers.PivotTransformer import (PivotTransformer, categories_state, media_from_state,
+from RuleTree.stumps.transformers.PivotTransformer import (PivotTransformer, categories_state, embedder_from_state,
+                                                           embedder_state, media_from_state,
                                                            media_state, scaler_from_state, scaler_state)
 from RuleTree.stumps.transformers._pivot_selection import PivotSelection
 from RuleTree.utils.define import MODEL_TYPE_CLF
@@ -267,7 +268,7 @@ class ObliquePivotTransformer(PivotTransformer):
             'scaler': scaler_state(self.scaler_),
             'media': media_state(self),
             'oblique': self.oblique_.get_state(),
-        }
+        } | embedder_state(self)
 
     def set_state(self, state):
         """
@@ -290,6 +291,7 @@ class ObliquePivotTransformer(PivotTransformer):
         self.categories_ = state.get('categories', [])  # saved before the categorical features: not used
         self.scaler_ = scaler_from_state(state['scaler'])
         self.media_ = media_from_state(state)
+        embedder_from_state(self, state)
         self.oblique_ = self._oblique().set_state(state['oblique'])
         self.numerical_, self.categorical_ = self.oblique_.numerical_, []
         return self

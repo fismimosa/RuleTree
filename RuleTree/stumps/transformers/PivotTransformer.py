@@ -56,10 +56,14 @@ class PivotTransformer(RuleTreeBaseTransformer):
     embedder : transformer, default=None
         Transformer of the data into vectors (e.g. ``RuleTree.utils.embeddings.ImageEmbedder``): the
         distances (``distance_measure``) are computed on the standardized embeddings; with it, also texts
-        are supported. It must be pretrained or stateless: it is
-        fitted without data (``fit(None)``), also when a saved tree is loaded. The embeddings of the whole
-        data set are computed once and cached in the tree, and the ones of new data once per instance.
-        If None, time series and images are flattened.
+        are supported. A pretrained or stateless embedder is fitted without data (``fit(None)``), also when
+        a saved tree is loaded. A transformer of the library (e.g.
+        ``RuleTree.stumps.transformers.TextTransformer``, the TF-IDF weights of the words) is fitted on
+        the whole data set, and its state is saved with the stump: for the TF-IDF weights, the whole
+        vocabulary, since the distance uses all the words; ``standardize=False`` keeps the weights as they
+        are (the z-score would give every word the same weight and make the zeros non-zero). The
+        embeddings of the whole data set are computed once and cached in the tree, and the ones of new
+        data once per instance. If None, time series and images are flattened.
 
     Attributes
     ----------
@@ -218,10 +222,20 @@ class PivotTransformer(RuleTreeBaseTransformer):
         X_encoded = _one_hot(X, self.num_pre_transformed_, self.cat_pre_transformed_, self.categories_)
         return X_encoded if self.scaler_ is None else self.scaler_.transform(X_encoded)
 
-    def _embedder(self):
-        """The embedder, fitted without data (it is pretrained or stateless)."""
+    def _embedder(self, X=None, data_type=None, cache=None):
+        """
+        The embedder: a transformer of the library fitted on X, the whole data set (in fit), or a pretrained
+        or stateless embedder fitted without data.
+        """
         if not hasattr(self, "embedder_"):
-            self.embedder_ = sklearn.clone(self.embedder).fit(None)
+            embedder = sklearn.clone(self.embedder)
+            if not trainable_embedder(embedder):
+                embedder.fit(None)
+            elif X is None:
+                raise RuntimeError(f"{self.__class__.__name__} is not fitted: its embedder needs the data")
+            else:
+                embedder.fit(X, None, data_type=data_type, context=None, node_id=None, cache=cache)
+            self.embedder_ = embedder
         return self.embedder_
 
     def _vectors(self, X, key, cache):
@@ -232,6 +246,8 @@ class PivotTransformer(RuleTreeBaseTransformer):
         if self.embedder is None:
             return _flatten(X)
 
+        if trainable_embedder(self.embedder):  # fitted in every node: its state is saved with the stump
+            self._embedder(X, key, cache)
         cache = self._get_cache(cache)
         if ("pivot embeddings", key) not in cache:
             embeddings = _dense(self._embedder().transform(X))
@@ -326,7 +342,7 @@ class PivotTransformer(RuleTreeBaseTransformer):
             'categories': categories_state(self.categories_),
             'scaler': scaler_state(self.scaler_),
             'media': media_state(self),
-        }
+        } | embedder_state(self)
 
     def set_state(self, state):
         """
@@ -349,12 +365,34 @@ class PivotTransformer(RuleTreeBaseTransformer):
         self.categories_ = state.get('categories', [])  # saved before the categorical features: not used
         self.scaler_ = scaler_from_state(state['scaler'])
         self.media_ = media_from_state(state)
+        embedder_from_state(self, state)
         return self
 
     def _selection(self):
         """A new PivotSelection with the parameters of the transformer."""
         return PivotSelection(self.ml_task, k=self.k, reg_contrast_lambda=self.reg_contrast_lambda,
                               reg_max_thresholds=self.reg_max_thresholds, **(self.tree_params or {}))
+
+
+def trainable_embedder(embedder) -> bool:
+    """Whether an embedder is a transformer of the library, fitted on the data and saved with the stump."""
+    return isinstance(embedder, RuleTreeBaseTransformer)
+
+
+def embedder_state(transformer) -> dict:
+    """
+    State of the embedder of a pivot transformer, to be added to its state: ``{"embedder": ...}`` for a
+    transformer of the library, empty for a pretrained or stateless embedder (fitted again without data).
+    """
+    if not trainable_embedder(transformer.embedder):
+        return {}
+    return {"embedder": transformer.embedder_.get_state()}
+
+
+def embedder_from_state(transformer, state: dict):
+    """Restore the embedder of a pivot transformer saved by embedder_state (nothing if not saved)."""
+    if "embedder" in state:
+        transformer.embedder_ = sklearn.clone(transformer.embedder).set_state(state["embedder"])
 
 
 def scaler_state(scaler: StandardScaler) -> dict:

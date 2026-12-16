@@ -31,8 +31,9 @@ class ProximityPivotTreeStumpClassifier(ProximityPivotTreeStump, DecisionTreeStu
     embedder : transformer, default=None
         Transformer of the data into vectors, e.g. ``RuleTree.utils.embeddings.ImageEmbedder`` or
         ``TextEmbedder`` (with it, also texts are supported): the distances (``distance_measure``) are
-        computed on the standardized embeddings. Pretrained or stateless (see PivotTransformer). If None,
-        time series and images are flattened.
+        computed on the standardized embeddings. Pretrained or stateless, or a transformer of the library
+        fitted on the data, e.g. ``TextTransformer`` (see PivotTransformer). If None, time series and images
+        are flattened.
     criterion : {'gini', 'entropy'}, default='gini'
         Impurity measure.
     min_samples_leaf : int or float, default=1

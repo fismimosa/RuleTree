@@ -5,7 +5,8 @@ import itertools
 import numpy as np
 
 from RuleTree.exceptions import NoSplitFoundWarning
-from RuleTree.stumps.transformers.PivotTransformer import (PivotTransformer, categories_state, media_from_state,
+from RuleTree.stumps.transformers.PivotTransformer import (PivotTransformer, categories_state, embedder_from_state,
+                                                           embedder_state, media_from_state,
                                                            media_state, scaler_from_state, scaler_state)
 from RuleTree.stumps.transformers.ProximityTransformer import closer_to_second
 from RuleTree.stumps.transformers._pivot_selection import PivotSelection
@@ -228,7 +229,7 @@ class ProximityPivotTransformer(PivotTransformer):
             'categories': categories_state(self.categories_),
             'scaler': scaler_state(self.scaler_),
             'media': media_state(self),
-        }
+        } | embedder_state(self)
 
     def set_state(self, state):
         """
@@ -252,5 +253,6 @@ class ProximityPivotTransformer(PivotTransformer):
         self.categories_ = state.get('categories', [])  # saved before the categorical features: not used
         self.scaler_ = scaler_from_state(state['scaler'])
         self.media_ = media_from_state(state)
+        embedder_from_state(self, state)
         self.numerical_, self.categorical_ = list(range(len(self.pairs_))), []
         return self
