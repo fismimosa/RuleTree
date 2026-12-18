@@ -3,142 +3,132 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 
 # ===== SETTINGS =====
-_path = "conclusi/sintetici/2048 features regressore"
-_name= "B_[20]_reg_benchmark_results_20260821-120021.csv"
+_path = "conclusi/sintetici/scikit"
+_name= "benchmark_results_20260924-103915.csv"
 FILE_PATH = f"{_path}/{_name}"
 METRICS = ["fit_time", "peak_memory_mb", "f1_score"]
-VERSIONS = ["Base", "Matrix AB", "Flat Matrix"] # ["Base", "MatrixAB", "MatrixV2"]
-DEPTHS=[2]
+VERSIONS = ["Flat Matrix", "Sci-Kit Learn"] # ["Base", "MatrixAB", "MatrixV2"]
+DEPTHS=[4]
+BATCH_SIZES=[32]
+BINS=[2]
+N_RECORDS=[100000]
 
 # ===== LOAD =====
 df_all = pd.read_csv(FILE_PATH)
 
 for DEPTH in DEPTHS:
-    for METRIC in METRICS:
-        # Filtra solo la profondità desiderata
-        # Filtra le versioni
-        df = df_all[
-            (df_all["depth"] == DEPTH) &
-            (df_all["version"].isin(VERSIONS))
-            ].copy()
+    for BATCH_SIZE in BATCH_SIZES:
+        for BIN in BINS:
+            for N_RECORD in N_RECORDS:
+                for METRIC in METRICS:
+                    # Filtra solo la profondità desiderata
+                    # Filtra le versioni
+                    df = df_all[
+                        (df_all["depth"] == DEPTH) &
+                        (df_all["batch_size"] == BATCH_SIZE) &
+                        (df_all["n_bins"] == BIN) &
+                        (df_all["version"].isin(VERSIONS))
+                        ].copy()
 
-        # ===== GROUP =====
-        grouped = df.groupby(["n_features", "version"])[METRIC]
+                    # ===== GROUP =====
+                    grouped = df.groupby(["n_features", "version"])[METRIC]
 
-        mean = grouped.mean().reset_index()
-        std = grouped.std().reset_index()
+                    mean = grouped.mean().reset_index()
+                    std = grouped.std().reset_index()
 
-        # ===== PLOT =====
-        plt.figure(figsize=(10, 7))
+                    # ===== PLOT =====
+                    plt.figure(figsize=(10, 7))
 
-        scale = 1 if METRIC == 'fit_time' else 1
+                    stats = (
+                        df.groupby(["n_features", "version"])[METRIC]
+                        .agg(["mean", "std"])
+                        .fillna(0)
+                        .reset_index()
+                    )
 
-        stats = (
-            df.groupby(["n_features", "version"])[METRIC]
-            .agg(["mean", "std"])
-            .fillna(0)
-            .reset_index()
-        )
+                    for version in stats["version"].unique():
+                        m = (
+                            stats[stats["version"] == version]
+                            .sort_values("n_features")
+                        )
 
-        for version in stats["version"].unique():
-            m = (
-                stats[stats["version"] == version]
-                .sort_values("n_features")
-            )
+                        plt.plot(
+                            m["n_features"],
+                            m["mean"],
+                            marker="o",
+                            label=version
+                        )
 
-            plt.plot(
-                m["n_features"],
-                m["mean"] / scale,
-                marker="o",
-                label=version
-            )
+                        plt.fill_between(
+                            m["n_features"],
+                            (m["mean"] - m["std"]),
+                            (m["mean"] + m["std"]),
+                            alpha=0.2
+                        )
+                    # ===== FORMAT =====
+                    ax = plt.gca()
+                    ax.tick_params(axis="both", which="both", labelsize=20)
 
-            plt.fill_between(
-                m["n_features"],
-                (m["mean"] - m["std"]) / scale,
-                (m["mean"] + m["std"]) / scale,
-                alpha=0.2
-            )
-        # ===== FORMAT =====
-        plt.xlabel("Number of Features")
-        plt.ylabel(METRIC + " (sec)" if METRIC == 'fit_time' else METRIC)
+                    ax.set_xlabel("Number of Features", fontsize=20)
+                    ax.set_ylabel(METRIC + " (sec)" if METRIC == 'fit_time' else METRIC, fontsize=20)
 
-        title_parts = [
-            f"{df['n_records'].iloc[0]} records",
-            f"{df['run'].max()} runs",
-            f"depth={DEPTH}"
-        ]
 
-        if "batch_size" in df.columns and pd.notna(df["batch_size"].iloc[0]):
-            title_parts.append(f"batch_size={df['batch_size'].iloc[0]}")
 
-        if "n_bins" in df.columns and pd.notna(df["n_bins"].iloc[0]):
-            title_parts.append(f"#bins={df['n_bins'].iloc[0]}")
+                    plt.xscale("log")
 
-        title = "(" + ", ".join(map(str, title_parts)) + ")"
+                    features = sorted(df["n_features"].unique())
+                    plt.xticks(
+                        features,
+                        rotation=45,
+                        ha="right",
+                        fontsize=20
+                    )
 
-        plt.title(f"{METRIC} vs #features {title}")
-        plt.legend()
-        plt.grid(True)
+                    ax = plt.gca()
 
-        plt.xscale("log")
-        plt.yscale("log")
-        # TODO: su asse y mettere fit time base / fit time matrix (1 e 2) per fare speed up, con f1 fare delta (differenza tra i due)
-        features = sorted(df["n_features"].unique())
+                    # ===== X AXIS =====
+                    ax.xaxis.set_major_formatter(ticker.ScalarFormatter())
+                    ax.xaxis.get_major_formatter().set_scientific(False)
+                    ax.xaxis.get_major_formatter().set_useOffset(False)
 
-        plt.xticks(features)
-        plt.gca().set_xticklabels(
-            features,
-            rotation=45,
-            ha='right',
-            fontsize=8
-        )
+                    # ===== Y AXIS =====
+                    if METRIC == "f1_score":
+                        # F1 score: scala lineare, più leggibile
+                        ax.set_yscale("linear")
+                        ax.yaxis.set_major_locator(ticker.MultipleLocator(0.05))
+                        ax.yaxis.set_major_formatter(ticker.FormatStrFormatter("%.2f"))
+                    else:
+                        ax.set_yscale("log")
 
-        ax = plt.gca()
+                        # Major ticks: 1, 10, 100, 1000, ...
+                        ax.yaxis.set_major_locator(
+                            ticker.LogLocator(base=10, subs=(1.0,))
+                        )
 
-        # ===== X AXIS =====
-        ax.xaxis.set_major_formatter(ticker.ScalarFormatter())
-        ax.xaxis.get_major_formatter().set_scientific(False)
-        ax.xaxis.get_major_formatter().set_useOffset(False)
+                        # Minor ticks: 2, 4, 6, 8 × 10^n
+                        ax.yaxis.set_minor_locator(
+                            ticker.LogLocator(base=10, subs=(2, 5))
+                        )
 
-        # ===== Y AXIS =====
-        if METRIC == "f1_score":
-            # F1 score: scala lineare, più leggibile
-            ax.set_yscale("linear")
-            ax.yaxis.set_major_locator(ticker.MultipleLocator(0.05))
-            ax.yaxis.set_major_formatter(ticker.FormatStrFormatter("%.2f"))
-        else:
-            ax.set_yscale("log")
+                        # Etichette dei major tick
+                        ax.yaxis.set_major_formatter(
+                            ticker.FuncFormatter(lambda x, pos: f"{x:g}")
+                        )
 
-            # Major ticks: 1, 10, 100, 1000, ...
-            ax.yaxis.set_major_locator(
-                ticker.LogLocator(base=10, subs=(1.0,))
-            )
+                        ax.yaxis.set_minor_formatter(
+                            ticker.FuncFormatter(lambda x, pos: f"{x:g}")
+                        )
 
-            # Minor ticks: 2, 4, 6, 8 × 10^n
-            ax.yaxis.set_minor_locator(
-                ticker.LogLocator(base=10, subs=(2, 5))
-            )
+                    # ===== GRID =====
+                    ax.grid(True, alpha=0.4)
 
-            # Etichette dei major tick
-            ax.yaxis.set_major_formatter(
-                ticker.FuncFormatter(lambda x, pos: f"{x:g}")
-            )
+                    plt.legend(fontsize=20)
+                    plt.tight_layout()
 
-            ax.yaxis.set_minor_formatter(
-                ticker.FuncFormatter(lambda x, pos: f"{x:g}")
-            )
+                    #plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(20))
 
-        # ===== GRID =====
-        ax.grid(True, which="major", axis="both", linestyle="-", alpha=0.5)
-        ax.grid(True, which="minor", axis="y", linestyle="--", alpha=0.25)
-
-        #plt.gca().yaxis.set_major_locator(ticker.MaxNLocator(20))
-
-        y_min = (mean[METRIC] - std[METRIC]).min() / scale
-        y_max = (mean[METRIC] + std[METRIC]).max() / scale
-
-        plt.ylim(y_min * 0.95, y_max * 1.05)
-        plt.tight_layout()
-        plt.savefig(f"{_path}/plot_" + str(DEPTH) + "_" + METRIC + "_" + FILE_PATH.split("/")[len(FILE_PATH.split("/")) - 1] + ".png")
-        plt.close()
+                    plt.savefig(
+                        f"{_path}/plot_{DEPTH}_{N_RECORD}_{METRIC}_b_{BATCH_SIZE}_bin_{BIN}_"
+                        f"{FILE_PATH.split('/')[-1]}.png"
+                    )
+                    plt.close()

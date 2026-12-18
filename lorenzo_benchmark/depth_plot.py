@@ -10,7 +10,7 @@ FILE_PATH = f"{_path}/{_name}"
 METRICS = ["fit_time", "peak_memory_mb", "f1_score"]
 VERSIONS = ["Base", "Matrix AB", "Flat Matrix"]
 
-FEATURES = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048]   # numero di features da fissare
+FEATURES = [16, 32]   # numero di features da fissare
 
 # ===== LOAD =====
 df_all = pd.read_csv(FILE_PATH)
@@ -26,7 +26,7 @@ for FEATURES_NUM in FEATURES:
         ].copy()
 
         # ===== GROUP =====
-        grouped = df.groupby(["max_depth", "version"])[METRIC]
+        grouped = df.groupby(["depth", "version"])[METRIC]
 
         mean = grouped.mean().reset_index()
         std = grouped.std().reset_index()
@@ -37,7 +37,7 @@ for FEATURES_NUM in FEATURES:
         scale = 1 if METRIC == "fit_time" else 1
 
         stats = (
-            df.groupby(["max_depth", "version"])[METRIC]
+            df.groupby(["depth", "version"])[METRIC]
             .agg(["mean", "std"])
             .fillna(0)
             .reset_index()
@@ -47,27 +47,27 @@ for FEATURES_NUM in FEATURES:
 
             m = (
                 stats[stats["version"] == version]
-                .sort_values("max_depth")
+                .sort_values("depth")
             )
 
             plt.plot(
-                m["max_depth"],
+                m["depth"],
                 m["mean"] / scale,
                 marker="o",
                 label=version
             )
 
             plt.fill_between(
-                m["max_depth"],
+                m["depth"],
                 (m["mean"] - m["std"]) / scale,
                 (m["mean"] + m["std"]) / scale,
                 alpha=0.2
             )
 
         # ===== FORMAT =====
-        plt.xlabel("Maximum Depth")
+        plt.xlabel("Depth", fontsize=12)
         plt.ylabel(
-            METRIC + " (sec)" if METRIC == "fit_time" else METRIC
+            METRIC + " (sec)" if METRIC == "fit_time" else METRIC, fontsize=12
         )
 
         title_parts = [
@@ -90,24 +90,36 @@ for FEATURES_NUM in FEATURES:
 
         plt.title(f"{METRIC} vs depth {title}")
 
-        plt.legend()
+        plt.legend(fontsize=13)
         plt.grid(True)
 
         plt.xscale("log")
         plt.yscale("log")
 
         # niente log: depth è discreta
-        depths = sorted(df["max_depth"].unique())
+        depths = sorted(df["depth"].unique())
 
         plt.xticks(depths)
         plt.gca().set_xticklabels(
             depths,
             rotation=45,
             ha='right',
-            fontsize=8
+            fontsize=13
         )
 
         ax = plt.gca()
+
+        ax.tick_params(
+            axis="both",
+            which="major",
+            labelsize=13
+        )
+
+        ax.tick_params(
+            axis="both",
+            which="minor",
+            labelsize=13
+        )
 
         # ===== X AXIS =====
         ax.xaxis.set_major_formatter(ticker.ScalarFormatter())
